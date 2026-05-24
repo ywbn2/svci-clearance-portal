@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useContext, createContext, useMemo, useRef } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation, Link, NavLink, Outlet } from 'react-router-dom';
+import React, { useState, useEffect, useContext } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
-import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays } from '../../utils/helpers';
+import { YEAR_DAYS, computeExpirationDate } from '../../utils/helpers';
 import emailjs from '@emailjs/browser';
 
 const SignupPage = () => {
@@ -40,7 +40,31 @@ const SignupPage = () => {
       return setError("Please fill in all required fields (including Year Level).");
     }
 
-    // Step 1: Check if School ID is in the pre-approved registry
+    // Step 1: Query the database immediately to check if School ID or Email is already registered
+    const trimmedId = formData.id.trim();
+    const emailToUse = formData.email.trim().toLowerCase();
+    
+    // We must query the database directly because unauthenticated guests do not have the full 'students' list downloaded
+    const { data: existingAccounts, error: checkError } = await supabase
+      .from('students')
+      .select('id, email, signup_date')
+      .or(`id.eq.${trimmedId},email.eq.${emailToUse}`);
+
+    if (checkError) {
+      return setError("Error checking existing accounts. Please try again later.");
+    }
+
+    if (existingAccounts && existingAccounts.length > 0) {
+      // Check if the school ID matched
+      const idMatch = existingAccounts.find(s => s.id === trimmedId && s.signup_date);
+      if (idMatch) return setError("This School ID already has a registered account. Please log in instead.");
+      
+      // Check if the email matched
+      const emailMatch = existingAccounts.find(s => s.email && s.email.toLowerCase() === emailToUse);
+      if (emailMatch) return setError("This email is already registered to another account. Please use a different email.");
+    }
+
+    // Step 2: Check if School ID is in the pre-approved registry
     const inputId = String(formData.id || '').trim().toLowerCase();
     const preRegisteredStudent = eligibleStudents.find(s => 
       String(s.school_id || '').trim().toLowerCase() === inputId
@@ -48,7 +72,7 @@ const SignupPage = () => {
     
     if (!preRegisteredStudent) return setError("This School ID is not in the registry. Please contact the administrator.");
     
-    // Step 2: Strict Name Verification against registry (with robust string conversion)
+    // Step 3: Strict Name Verification against registry (with robust string conversion)
     const regFirst = String(preRegisteredStudent.firstname || '').toLowerCase().trim();
     const regLast = String(preRegisteredStudent.lastname || '').toLowerCase().trim();
     const formFirst = String(formData.firstname || '').toLowerCase().trim();
@@ -58,10 +82,6 @@ const SignupPage = () => {
       return setError("The School ID and Name do not match our authorized registry. Please verify your details.");
     }
 
-    // Step 3: Check if already registered
-    const existingAccount = students.find(s => s.id === formData.id && s.signup_date);
-    if (existingAccount) return setError("This School ID already has a registered account. Please log in instead.");
-
     setIsLoading(true);
     setError('');
 
@@ -70,7 +90,12 @@ const SignupPage = () => {
 
     try {
       const templateParams = { to_email: formData.email, to_name: formData.firstname, message: `Your account verification code is: ${code}` };
-      await emailjs.send('service_0r4tx49', 'template_gk42m8r', templateParams, 'hZ46URb2jaXrMXLME');
+      await emailjs.send(
+        import.meta.env.VITE_EMAILJS_SERVICE_ID || 'service_0r4tx49',
+        import.meta.env.VITE_EMAILJS_TEMPLATE_ID || 'template_gk42m8r',
+        templateParams,
+        import.meta.env.VITE_EMAILJS_PUBLIC_KEY || 'hZ46URb2jaXrMXLME'
+      );
       setVerificationStep(true);
     } catch (err) {
       setError("Failed to send verification email: " + (err.message || JSON.stringify(err)));
@@ -84,13 +109,38 @@ const SignupPage = () => {
     if (userCode !== generatedCode) return setError("Invalid verification code.");
 
     setIsLoading(true);
+
+    // Final safety check to ensure email hasn't been taken while they were verifying
+    const trimmedId = formData.id.trim();
+    const emailToUse = formData.email.trim().toLowerCase();
+    
+    const { data: duplicateCheck } = await supabase
+      .from('students')
+      .select('id, email, signup_date')
+      .or(`id.eq.${trimmedId},email.eq.${emailToUse}`);
+
+    if (duplicateCheck && duplicateCheck.length > 0) {
+      const isEmailDuplicate = duplicateCheck.some(s => s.email && s.email.toLowerCase() === emailToUse);
+      if (isEmailDuplicate) {
+        setIsLoading(false);
+        setVerificationStep(false);
+        return setError("This email is already registered to another account. Please use a different email.");
+      }
+    }
+
     const assignedDept = getDepartmentForCourse(formData.course);
     const fullName = `${formData.firstname} ${formData.middlename} ${formData.lastname}`.replace(/\s+/g, ' ').trim();
 
     const signupDate = new Date().toISOString().split('T')[0];
     const expirationDate = computeExpirationDate(signupDate, formData.yearLevel);
 
-    // Step 1: Upsert ONLY safe/universal columns — avoids schema cache rejection
+    // Build initial clearances for all offices
+    const initialClearances = {};
+    (offices || []).forEach(o => { initialClearances[o] = 'Pending'; });
+
+    // Single atomic insert — all fields including dept and office_clearances
+    // This eliminates the previous two-step race condition where a crash between
+    // insert and update could leave a student with no clearances initialized.
     const insertData = {
       id: formData.id.trim(),
       name: fullName,
@@ -101,33 +151,29 @@ const SignupPage = () => {
       gender: formData.gender || null,
       yearLevel: formData.yearLevel,
       course: formData.course,
-      dept: assignedDept,        // actual NOT NULL column in DB
+      dept: assignedDept,
       email: formData.email,
       password: formData.password,
       signup_date: signupDate,
       expiration_date: expirationDate,
       account_status: 'Active',
       status: 'PENDING',
+      ...(Object.keys(initialClearances).length > 0 ? { office_clearances: initialClearances } : {}),
     };
 
-    const { error: dbError } = await supabase.from('students').upsert(insertData);
+    const { error: dbError } = await supabase.from('students').insert(insertData);
 
     if (dbError) {
       setIsLoading(false);
+      // If the database rejects it due to a unique constraint violation, show a specific error
+      if (dbError.code === '23505') {
+        return setError("An account with this School ID already exists in the database. Please log in.");
+      }
       return setError("Registration failed: " + dbError.message);
     }
 
-    // Step 2: Write dept + office_clearances separately (schema-cache-tolerant)
-    const initialClearances = {};
-    (offices || []).forEach(o => { initialClearances[o] = 'Pending'; });
-    const extraFields = { dept: assignedDept };
-    if (Object.keys(initialClearances).length > 0) {
-      extraFields.office_clearances = initialClearances;
-    }
-    await supabase.from('students').update(extraFields).eq('id', formData.id.trim());
-
     setIsLoading(false);
-    const fullInsertData = { ...insertData, office_clearances: initialClearances };
+    const fullInsertData = { ...insertData };
 
     if (typeof setStudents === 'function') {
       setStudents(prev => {

@@ -2,10 +2,32 @@ import js from '@eslint/js'
 import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
-import { defineConfig, globalIgnores } from 'eslint/config'
+import { defineConfig } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  {
+    ignores: [
+      'dist/**',
+      'build/**',
+      'node_modules/**',
+      '.vercel/**',
+      '*.cjs',
+      '*.mjs',
+      '*.config.js',
+      'fix-*.js',
+      'blur_patch.js',
+      'gui_fix.cjs',
+      'patch_deans.mjs',
+      'portal-inline.cjs',
+      'standardize-labels.cjs',
+      'sync_students.mjs',
+      'test.cjs',
+      'update-year-levels.cjs',
+      'update_admin.mjs',
+      'wire-logs.cjs',
+      '*.sql'
+    ]
+  },
   {
     files: ['**/*.{js,jsx}'],
     extends: [

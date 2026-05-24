@@ -1,15 +1,17 @@
-import React, { useState, useEffect, useContext, createContext, useMemo, useRef } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation, Link, NavLink, Outlet } from 'react-router-dom';
+import React, { useState, useEffect, useContext } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
-import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays } from '../../utils/helpers';
+import { getAccountStatus } from '../../utils/helpers';
+import { supabase } from '../../supabaseClient';
 
 const LoginPage = () => {
-  const { adminUsers, signatories, students, setCurrentUser, currentUser, darkMode } = useContext(AppContext);
+  const { adminUsers, signatories, validators, students, setCurrentUser, currentUser, darkMode } = useContext(AppContext);
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
     if (currentUser) {
@@ -17,25 +19,53 @@ const LoginPage = () => {
     }
   }, [currentUser, navigate]);
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     if (!email || !password) return setError("Please fill all fields");
+    setIsLoading(true);
+    setError('');
 
-    const admin = adminUsers.find(u => u.email === email && u.password === password);
-    if (admin) { setCurrentUser({ ...admin, roleType: 'Admin' }); return navigate('/'); }
+    let user = null;
+    let roleType = '';
 
-    const sig = signatories.find(u => u.email === email && u.password === password);
-    if (sig) { setCurrentUser({ ...sig, roleType: 'Signatory' }); return navigate('/'); }
+    // 1. Check Admin accounts
+    let { data: admin } = await supabase.from('admin_users').select('*').eq('email', email).eq('password', password).maybeSingle();
+    if (admin) { user = admin; roleType = 'Admin'; }
 
-    const student = students.find(u => u.id === email && u.password === password);
-    if (student) {
-      const acctStatus = getAccountStatus(student);
-      if (acctStatus === 'Deactivated') return setError('Your account has been deactivated. Please contact the administrator.');
-      if (acctStatus === 'Expired') return setError('Your account has expired. Please contact the administrator.');
-      setCurrentUser({ ...student, roleType: 'Student' });
-      return navigate('/');
+    // 2. Check Validators
+    if (!user) {
+      let { data: val } = await supabase.from('validators').select('*').eq('email', email).eq('password', password).maybeSingle();
+      if (val) { user = val; roleType = 'Validator'; }
     }
 
+    // 3. Check Signatories
+    if (!user) {
+      let { data: sig } = await supabase.from('signatories').select('*').eq('email', email).eq('password', password).maybeSingle();
+      if (sig) { user = sig; roleType = 'Signatory'; }
+    }
+
+    // 4. Check Students
+    if (!user) {
+      let { data: student } = await supabase.from('students').select('*').eq('id', email).eq('password', password).maybeSingle();
+      if (student) {
+        const acctStatus = getAccountStatus(student);
+        if (acctStatus === 'Deactivated' || acctStatus === 'Expired') {
+          setIsLoading(false);
+          return setError(`Your account has been ${acctStatus.toLowerCase()}. Please contact the administrator.`);
+        }
+        user = student; roleType = 'Student';
+      }
+    }
+
+    if (user) {
+      setIsLoading(false);
+      setCurrentUser({ ...user, roleType });
+      // Force page reload so AppContext fetches the privileged data arrays
+      window.location.href = '/';
+      return;
+    }
+
+    setIsLoading(false);
     setError("Invalid ID or password. Please check your credentials and try again.");
   };
 
@@ -56,7 +86,9 @@ const LoginPage = () => {
             <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-1">Password</label>
             <input type="password" value={password} onChange={e=>setPassword(e.target.value)} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-[#092B9C] outline-none transition" placeholder="••••••••" />
           </div>
-          <button type="submit" className="w-full py-3 bg-[#092B9C] hover:bg-blue-800 text-white font-bold rounded-xl shadow-md transition mt-4">Sign In</button>
+          <button type="submit" disabled={isLoading} className="w-full py-3 bg-[#092B9C] hover:bg-blue-800 text-white font-bold rounded-xl shadow-md transition mt-4 disabled:opacity-60">
+            {isLoading ? 'Signing in...' : 'Sign In'}
+          </button>
           <div className="text-center mt-3">
             <button type="button" onClick={() => navigate('/forgot-password')} className="text-sm font-bold text-[#092B9C] dark:text-blue-400 hover:underline">Forgot password?</button>
           </div>

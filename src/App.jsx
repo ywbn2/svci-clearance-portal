@@ -15,8 +15,12 @@ import YearLevelsPage from './pages/admin/YearLevelsPage';
 import RequirementsPage from './pages/admin/RequirementsPage';
 import AuditLogsPage from './pages/admin/AuditLogsPage';
 import EligibleStudentsPage from './pages/admin/EligibleStudentsPage';
+import ValidatorsPage from './pages/admin/ValidatorsPage';
+import DependencyManagementPage from './pages/admin/DependencyManagementPage';
 import SignatoryDashboardPage from './pages/signatory/SignatoryDashboardPage';
 import SignatoryStudentsPage from './pages/signatory/SignatoryStudentsPage';
+import ValidatorDashboardPage from './pages/validator/ValidatorDashboardPage';
+import ValidatorStudentsPage from './pages/validator/ValidatorStudentsPage';
 import StudentDashboardPage from './pages/student/StudentDashboard';
 import StudentProfilePage from './pages/student/StudentProfilePage';
 
@@ -25,6 +29,7 @@ const InnerAppRoutes = () => {
 
   const isStudent = currentUser?.roleType === 'Student';
   const isSignatory = currentUser?.roleType === 'Signatory';
+  const isValidator = currentUser?.roleType === 'Validator';
 
   return (
     <Routes>
@@ -52,8 +57,22 @@ const InnerAppRoutes = () => {
         </>
       )}
 
+      {/* If logged in as validator */}
+      {isValidator && (
+        <Route path="/*" element={
+          <ProtectedAdminLayout>
+            <Routes>
+              <Route path="/" element={<ValidatorDashboardPage />} />
+              <Route path="/students" element={<ValidatorStudentsPage />} />
+              <Route path="/profile" element={<StudentProfilePage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </ProtectedAdminLayout>
+        } />
+      )}
+
       {/* If logged in as admin or signatory */}
-      {currentUser && !isStudent && (
+      {currentUser && !isStudent && !isValidator && (
         <Route path="/*" element={
           <ProtectedAdminLayout>
             <Routes>
@@ -67,9 +86,11 @@ const InnerAppRoutes = () => {
               {/* Admin-only routes — redirect signatories to dashboard */}
               <Route path="/signatories" element={isSignatory ? <Navigate to="/" replace /> : <SignatoriesPage />} />
               <Route path="/admin" element={isSignatory ? <Navigate to="/" replace /> : <AdminPage />} />
+              <Route path="/validators" element={isSignatory ? <Navigate to="/" replace /> : <ValidatorsPage />} />
               <Route path="/courses" element={isSignatory ? <Navigate to="/" replace /> : <CoursesPage />} />
               <Route path="/departments" element={isSignatory ? <Navigate to="/" replace /> : <DepartmentsPage />} />
               <Route path="/year-levels" element={isSignatory ? <Navigate to="/" replace /> : <YearLevelsPage />} />
+              <Route path="/dependencies" element={isSignatory ? <Navigate to="/" replace /> : <DependencyManagementPage />} />
               {/* Shared routes */}
               <Route path="/requirements" element={<RequirementsPage />} />
               <Route path="/logs" element={<AuditLogsPage />} />

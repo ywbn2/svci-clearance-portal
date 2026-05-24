@@ -1,16 +1,17 @@
 import React, { useState, useContext } from 'react';
 import ReactDOM from 'react-dom';
 import { Routes, Route, Navigate, useNavigate, useLocation, Link, Outlet } from 'react-router-dom';
-import { DashboardIcon, StudentsIcon, PenIcon, ShieldIcon, BookIcon, BuildingIcon, FileCheckIcon, FileTextIcon, SunIcon, MoonIcon, CheckCircleIcon, XCircleIcon, CalendarIcon, UserIcon } from '../icons';
+import { DashboardIcon, StudentsIcon, PenIcon, ShieldIcon, BookIcon, BuildingIcon, FileCheckIcon, FileTextIcon, SunIcon, MoonIcon, CheckCircleIcon, XCircleIcon, CalendarIcon, UserIcon, LockIcon, UsersIcon } from '../icons';
 import { AppContext } from '../context/AppContext';
 import logoImg from '../assets/logo.png';
 
 
-export const Card = ({ children, className = "" }) => (
-  <div className={`bg-white/90 dark:bg-slate-900/80 backdrop-blur-2xl p-6 md:p-8 rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.1)] border border-slate-100 dark:border-slate-800/50 transition-all hover:shadow-[0_8px_30px_rgb(0,0,0,0.08)] ${className}`}>
+export const Card = React.memo(({ children, className = "" }) => (
+  <div className={`bg-white dark:bg-slate-900 p-6 md:p-8 rounded-3xl shadow-sm dark:shadow-md border border-slate-100 dark:border-slate-800/50 ${className}`}>
     {children}
   </div>
-);
+));
+Card.displayName = 'Card';
 
 // ModalPortal: Renders any modal content directly into document.body,
 // bypassing parent CSS transforms/filters that trap position:fixed elements.
@@ -31,7 +32,7 @@ export const Modal = ({ isOpen, title, text, confirmText, onConfirm, onCancel, i
     <ModalPortal>
       <div
         className="flex items-center justify-center p-4 animate-fade-in"
-        style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.30)', backdropFilter: 'blur(2px)', WebkitBackdropFilter: 'blur(2px)', transition: 'opacity 0.2s ease' }}
+        style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.30)', transition: 'opacity 0.2s ease' }}
       >
         <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-[0_30px_60px_rgba(0,0,0,0.18)] border border-slate-200/50 dark:border-slate-800/50">
           <h2 className={`text-2xl font-black mb-2 ${isDanger ? 'text-rose-600 dark:text-rose-500' : 'text-slate-800 dark:text-white'}`}>{title}</h2>
@@ -67,17 +68,25 @@ export const Sidebar = ({ isOpen, onClose }) => {
     { path: '/students', icon: <StudentsIcon />, label: 'Students' },
     { path: '/requirements', icon: <FileCheckIcon />, label: 'Requirements' },
     { path: '/logs', icon: <FileTextIcon />, label: 'Audit Logs' },
+    { path: '/profile', icon: <UserIcon />, label: 'Profile' },
+  ] : currentUser?.roleType === 'Validator' ? [
+    { path: '/', icon: <DashboardIcon />, label: 'Dashboard' },
+    { path: '/students', icon: <StudentsIcon />, label: 'Validate Students' },
+    { path: '/profile', icon: <UserIcon />, label: 'Profile' },
   ] : [
     { path: '/', icon: <DashboardIcon />, label: 'Dashboard' },
     { path: '/students', icon: <StudentsIcon />, label: 'Students' },
+    { path: '/eligible-students', icon: <UsersIcon />, label: 'Student Registry' },
     { path: '/signatories', icon: <PenIcon />, label: 'Signatories' },
+    { path: '/validators', icon: <CheckCircleIcon />, label: 'Validators' },
+    ...(currentUser?.role === 'Super Admin' ? [{ path: '/dependencies', icon: <LockIcon />, label: 'Clearance Dependencies' }] : []),
+    { path: '/requirements', icon: <FileCheckIcon />, label: 'Requirements' },
     { path: '/admin', icon: <ShieldIcon />, label: 'Admin Users' },
     { path: '/courses', icon: <BookIcon />, label: 'Courses' },
     { path: '/departments', icon: <BuildingIcon />, label: 'Departments' },
     { path: '/year-levels', icon: <CalendarIcon />, label: 'Year Levels' },
-    { path: '/requirements', icon: <FileCheckIcon />, label: 'Requirements' },
-    { path: '/eligible-students', icon: <ShieldIcon />, label: 'Student Registry' },
     { path: '/logs', icon: <FileTextIcon />, label: 'Audit Logs' },
+    { path: '/profile', icon: <UserIcon />, label: 'Profile' },
   ];
 
   const sidebarContent = (
@@ -93,7 +102,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
         </div>
       </div>
 
-      <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
+      <nav className="flex-1 p-4 space-y-1 overflow-y-auto sidebar-scroll">
         {navLinks.map((link) => (
           <Link key={link.path} to={link.path} onClick={onClose} className={`w-full text-left p-3 rounded-lg font-bold transition flex items-center gap-3 ${location.pathname === link.path ? 'bg-white text-[#092B9C] dark:bg-blue-600 dark:text-white shadow-md' : 'hover:bg-white/10 text-white/90'}`}>
             <span>{link.icon}</span> {link.label}
@@ -118,7 +127,14 @@ export const Sidebar = ({ isOpen, onClose }) => {
                     <span className="block text-blue-300 text-xs">{currentUser.dept_code} Dept.</span>
                   )}
                 </span>
-              : 'Admin Portal'}
+              : currentUser?.roleType === 'Validator'
+                ? <span className="leading-tight">
+                    <span className="font-black text-white">Validator</span>
+                    {currentUser?.office && (
+                      <span className="block text-blue-300 text-xs">{currentUser.office}{currentUser.dept_code ? ` — ${currentUser.dept_code}` : ''}</span>
+                    )}
+                  </span>
+                : 'Admin Portal'}
           <br />
           <span className="text-white font-bold tracking-wide text-xs break-all">{currentUser?.name || currentUser?.email || 'User'}</span>
         </div>
@@ -161,6 +177,7 @@ export const Topbar = ({ onMenuToggle }) => {
       case '/students': return 'Student Management';
       case '/signatories': return 'Signatories & Offices';
       case '/admin': return 'Admin Users';
+      case '/validators': return 'Validators';
       case '/courses': return 'Courses Configuration';
       case '/departments': return 'Department Configuration';
       case '/year-levels': return 'Year Levels';
@@ -168,6 +185,7 @@ export const Topbar = ({ onMenuToggle }) => {
       case '/logs': return 'Audit Logs';
       case '/profile': return 'My Profile';
       case '/eligible-students': return 'Student Registry';
+      case '/dependencies': return 'Clearance Dependencies';
       default: return 'Clearance Portal';
     }
   };
@@ -188,6 +206,7 @@ export const Topbar = ({ onMenuToggle }) => {
             <span className={`text-[10px] uppercase font-black tracking-wider px-2 py-1 rounded-md shadow-sm ${
               currentUser.roleType === 'Admin' ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400 border border-rose-200 dark:border-rose-800/50' :
               currentUser.roleType === 'Signatory' ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-400 border border-purple-200 dark:border-purple-800/50' :
+              currentUser.roleType === 'Validator' ? 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-400 border border-cyan-200 dark:border-cyan-800/50' :
               'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/50'
             }`}>
               {currentUser.roleType}

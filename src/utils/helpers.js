@@ -1,4 +1,4 @@
-export const YEAR_DAYS = { '1st Year': 880, '2nd Year': 660, '3rd Year': 440, '4th Year': 220 };
+export const YEAR_DAYS = { '1st Year': 880, '2nd Year': 660, '3rd Year': 440, '4th Year': 220, '5th Year': 220 };
 export const computeExpirationDate = (signupDate, yearLevel) => {
   const days = YEAR_DAYS[yearLevel] || 880;
   const d = new Date(signupDate);
@@ -26,12 +26,14 @@ export const getRemainingDays = (expDate) => {
 // ────────────────────────────────────────────────────────────────
 export const getScopedOfficeName = (office, deptCode) => {
   if (!deptCode || !office) return office;
-  
-  // If deptCode already ends with 'Department', don't add it again
-  const suffix = deptCode.toLowerCase().includes('department') ? '' : ' Department';
-  
-  if (office.startsWith('Dept. ')) return `${deptCode}${suffix} ${office.replace('Dept. ', '')}`;
+
+  // Short prefix: "Dept. Adviser" → "AED Adviser"
+  if (office.startsWith('Dept. ')) return `${deptCode} ${office.replace('Dept. ', '')}`;
+  // Full word prefix: "Department Adviser" → "AED Adviser"
+  if (office.startsWith('Department ')) return `${deptCode} ${office.replace('Department ', '')}`;
+  // Dean's Office variants
   if (office === "Dean's Office") return `${deptCode} Dean's Office`;
+  if (office === "Department Dean") return `${deptCode} Dean`;
   return office;
 };
 // ────────────────────────────────────────────────────────────────

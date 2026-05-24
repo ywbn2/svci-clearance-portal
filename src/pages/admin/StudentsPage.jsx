@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useContext, createContext, useMemo, useRef } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation, Link, NavLink, Outlet } from 'react-router-dom';
+import React, { useState, useContext } from 'react';
+import { Link } from 'react-router-dom';
 import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import * as XLSX from 'xlsx';
@@ -30,13 +30,13 @@ const EditDaysModal = ({ student, onClose, onConfirm }) => {
     } else if (days === '' || days === '-') {
       newExp = base; 
     }
-  } catch (e) {
+  } catch {
     newExp = "Calculation Error";
   }
 
   return (
     <ModalPortal>
-      <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)' }} className="flex items-center justify-center p-4 animate-fade-in">
+      <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.45)' }} className="flex items-center justify-center p-4 animate-fade-in">
         <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-[0_30px_60px_rgba(0,0,0,0.18)] border border-slate-200/50 dark:border-slate-800/50">
           <h2 className="text-2xl font-black text-slate-800 dark:text-white mb-1">Edit Remaining Days</h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">
@@ -135,7 +135,7 @@ const EditClearanceModal = ({ student, offices, onClose, onConfirm }) => {
 
   return (
     <ModalPortal>
-      <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.60)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', transition: 'opacity 0.2s ease' }} className="flex items-start justify-center p-4 py-8 overflow-y-auto animate-fade-in">
+      <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.60)', transition: 'opacity 0.2s ease' }} className="flex items-start justify-center p-4 py-8 overflow-y-auto animate-fade-in">
         <div className="w-full max-w-4xl bg-slate-50 dark:bg-[#0a0f1c] p-6 sm:p-8 rounded-[2rem] shadow-[0_30px_60px_rgba(0,0,0,0.3)] border border-slate-200/50 dark:border-slate-800/50 my-auto">
           
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
@@ -356,33 +356,37 @@ const StudentsPage = () => {
       password: formData.password
     };
 
-    setShowModal(false); // UI instantly closes
-
     if (editingId) {
       const rollback = [...students];
       setStudents(students.map(s => s.id === editingId ? { ...s, ...saveData } : s));
-      supabase.from('students').update(saveData).eq('id', editingId).then(({error}) => {
-        if (!error) {
-          showToast("Student account updated successfully!", "success");
-        } else {
-          setStudents(rollback);
-          showToast('Update failed: ' + (error.message || JSON.stringify(error)), 'error');
-        }
-      });
+      
+      const { error } = await supabase.from('students').update(saveData).eq('id', editingId);
+      
+      if (!error) {
+        setShowModal(false);
+        showToast("Student account updated successfully!", "success");
+        logAction(currentUser, 'Updated Student', `Updated student: ${fullName}`);
+      } else {
+        setStudents(rollback);
+        showToast('Update failed: ' + (error.message || JSON.stringify(error)), 'error');
+      }
     } else {
       const initialClearances = {};
       (offices || []).forEach(o => { initialClearances[o] = 'Pending'; });
       const insertData = { id: formData.id, ...saveData, office_clearances: initialClearances };
       const rollback = [...students];
       setStudents([...students, insertData]);
-      supabase.from('students').insert([insertData]).then(({error}) => {
-        if (!error) {
-          showToast("New student registered successfully!", "success");
-        } else {
-          setStudents(rollback);
-          showToast('Insert failed: ' + (error.message || JSON.stringify(error)), 'error');
-        }
-      });
+      
+      const { error } = await supabase.from('students').insert([insertData]);
+      
+      if (!error) {
+        setShowModal(false);
+        showToast("New student registered successfully!", "success");
+        logAction(currentUser, 'Added Student', `Created new student: ${fullName}`);
+      } else {
+        setStudents(rollback);
+        showToast('Insert failed: ' + (error.message || JSON.stringify(error)), 'error');
+      }
     }
   };
 
@@ -684,7 +688,7 @@ const StudentsPage = () => {
 
       {showModal && (
         <ModalPortal>
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.30)', backdropFilter: 'blur(2px)', WebkitBackdropFilter: 'blur(2px)', transition: 'opacity 0.2s ease', overflowY: 'auto' }} className="flex items-start sm:items-center justify-center p-4 py-6 animate-fade-in">
+        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.30)', transition: 'opacity 0.2s ease', overflowY: 'auto' }} className="flex items-start sm:items-center justify-center p-4 py-6 animate-fade-in">
           <div className="w-full max-w-2xl bg-white dark:bg-slate-900 p-5 sm:p-8 rounded-[2rem] shadow-[0_30px_60px_rgba(0,0,0,0.12)] border border-slate-200/50 dark:border-slate-800/50 my-auto">
             <h2 className="text-2xl font-black mb-2 text-slate-800 dark:text-white">{editingId ? 'Edit Student Account' : 'Add New Student Account'}</h2>
             <p className="text-slate-600 dark:text-slate-300 mb-6">Modify demographic data, login credentials, or official status.</p>

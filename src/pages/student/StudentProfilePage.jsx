@@ -1,19 +1,15 @@
-import React, { useState, useEffect, useContext, createContext, useMemo, useRef } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation, Link, NavLink, Outlet } from 'react-router-dom';
+import React, { useState, useContext } from 'react';
+import { Link } from 'react-router-dom';
 import { supabase } from '../../supabaseClient';
 import { DashboardIcon, StudentsIcon, PenIcon, ShieldIcon, BookIcon, BuildingIcon, FileCheckIcon, FileTextIcon, SunIcon, MoonIcon, CheckCircleIcon, XCircleIcon, AlertTriangleIcon, CalendarIcon, UserIcon, KeyIcon, LogOutIcon, EyeIcon, EyeOffIcon, PlusIcon, SaveIcon, Trash2Icon, FileSignatureIcon, UploadIcon, DownloadIcon, ChevronRightIcon, SearchIcon, MenuIcon, XIcon, SettingsIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
-import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays } from '../../utils/helpers';
+import { getAccountStatus, getRemainingDays } from '../../utils/helpers';
 
 const StudentProfilePage = () => {
   const { currentUser, setCurrentUser, students, departments, showToast } = useContext(AppContext);
-  const student = students.find(s => s.id === currentUser?.id) || currentUser;
-
-  // Find department: try by course assignment, then by department code, then by legacy dept name
-  const studentDept = departments.find(d => d.assignedCourses?.includes(student?.course))
-    || departments.find(d => (d.code || '').toLowerCase() === (student?.department || '').toLowerCase())
-    || departments.find(d => (d.name || '').toLowerCase() === (student?.dept || '').toLowerCase());
+  const isStudent = currentUser?.roleType === 'Student';
+  const student = isStudent ? (students.find(s => s.id === currentUser?.id) || currentUser) : currentUser;
 
   const [pwForm, setPwForm] = useState({ current: '', newPw: '', confirm: '' });
   const [showPwSection, setShowPwSection] = useState(false);
@@ -25,7 +21,13 @@ const StudentProfilePage = () => {
     if (pwForm.newPw.length < 6) return showToast('Password must be at least 6 characters.', 'error');
     if (pwForm.current !== (student?.password || '')) return showToast('Current password is incorrect.', 'error');
     setChangingPw(true);
-    const { error } = await supabase.from('students').update({ password: pwForm.newPw }).eq('id', student.id);
+    
+    const table = currentUser?.roleType === 'Student' ? 'students' 
+                : currentUser?.roleType === 'Signatory' ? 'signatories' 
+                : currentUser?.roleType === 'Validator' ? 'validators'
+                : 'admin_users';
+
+    const { error } = await supabase.from(table).update({ password: pwForm.newPw }).eq('id', student.id);
     setChangingPw(false);
     if (error) return showToast('Failed to update password: ' + error.message, 'error');
     setCurrentUser({ ...currentUser, password: pwForm.newPw });
@@ -34,22 +36,52 @@ const StudentProfilePage = () => {
     setShowPwSection(false);
   };
 
-  const createdDate = student?.signup_date ? new Date(student.signup_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : '—';
-  const remainingDays = getRemainingDays(student?.expiration_date);
-  const remText = remainingDays !== null ? `${remainingDays} days` : '—';
-  const statusMatch = getAccountStatus(student);
+  let fields = [];
+  let displayName = student?.name || '—';
+  let displaySubtitle = '';
 
-  const fields = [
-    { label: 'Full Name', value: student?.name || student?.firstname ? `${student.firstname} ${student.lastname}` : '—' },
-    { label: 'Student ID', value: student?.id || '—' },
-    { label: 'Course', value: student?.course || '—' },
-    { label: 'Year Level', value: student?.yearLevel || '—' },
-    { label: 'Department', value: studentDept?.name || 'Not assigned' },
-    { label: 'Email', value: student?.email || '—' },
-    { label: 'Date Created', value: createdDate },
-    { label: 'Status', value: statusMatch },
-    { label: 'Time Remaining', value: remText }
-  ];
+  if (isStudent) {
+    const studentDept = departments.find(d => d.assignedCourses?.includes(student?.course))
+      || departments.find(d => (d.code || '').toLowerCase() === (student?.department || '').toLowerCase())
+      || departments.find(d => (d.name || '').toLowerCase() === (student?.dept || '').toLowerCase());
+    
+    const createdDate = student?.signup_date ? new Date(student.signup_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : '—';
+    const remainingDays = getRemainingDays(student?.expiration_date);
+    const remText = remainingDays !== null ? `${remainingDays} days` : '—';
+    const statusMatch = getAccountStatus(student);
+
+    displayName = student?.name || (student?.firstname ? `${student.firstname} ${student.lastname}` : '—');
+    displaySubtitle = `${student?.id} • ${student?.course || 'No course assigned'}`;
+
+    fields = [
+      { label: 'Full Name', value: displayName },
+      { label: 'Student ID', value: student?.id || '—' },
+      { label: 'Course', value: student?.course || '—' },
+      { label: 'Year Level', value: student?.yearLevel || '—' },
+      { label: 'Department', value: studentDept?.name || 'Not assigned' },
+      { label: 'Email', value: student?.email || '—' },
+      { label: 'Date Created', value: createdDate },
+      { label: 'Status', value: statusMatch },
+      { label: 'Time Remaining', value: remText }
+    ];
+  } else {
+    const rawDeptCode = student?.dept_code || '';
+    const staffDept = departments.find(d => (d.code || '').toLowerCase() === rawDeptCode.toLowerCase());
+    const userDeptName = staffDept?.name || (rawDeptCode ? rawDeptCode : 'Not assigned');
+
+    displayName = student?.name || student?.email || '—';
+    displaySubtitle = `${student?.id} • ${student?.role || 'Staff'}`;
+
+    fields = [
+      { label: 'Full Name', value: displayName },
+      { label: 'Account ID', value: student?.id || '—' },
+      { label: 'Role', value: student?.role || '—' },
+      { label: 'Office', value: student?.office || '—' },
+      { label: 'Department', value: userDeptName },
+      { label: 'Email', value: student?.email || '—' },
+      { label: 'Status', value: 'Active' }
+    ];
+  }
 
   return (
     <div className="space-y-8 animate-fade-in max-w-2xl">
@@ -62,11 +94,11 @@ const StudentProfilePage = () => {
       <Card>
         <div className="flex items-center gap-5 mb-6">
           <div className="w-16 h-16 rounded-2xl bg-[#092B9C] flex items-center justify-center text-white text-2xl font-black shrink-0">
-            {(student?.name || student?.firstname || '?').charAt(0).toUpperCase()}
+            {(displayName !== '—' ? displayName : '?').charAt(0).toUpperCase()}
           </div>
           <div>
-            <h3 className="text-xl font-black text-slate-800 dark:text-white">{student?.name || `${student?.firstname || ''} ${student?.lastname || ''}`}</h3>
-            <p className="text-slate-500 dark:text-slate-400 text-sm">{student?.id} &bull; {student?.course || 'No course assigned'}</p>
+            <h3 className="text-xl font-black text-slate-800 dark:text-white">{displayName}</h3>
+            <p className="text-slate-500 dark:text-slate-400 text-sm">{displaySubtitle}</p>
           </div>
         </div>
 

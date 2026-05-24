@@ -1,12 +1,12 @@
-import React, { useState, useEffect, useContext, createContext, useMemo, useRef } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation, Link, NavLink, Outlet } from 'react-router-dom';
+import React, { useState, useEffect, useContext } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
 import emailjs from '@emailjs/browser';
 
 const ForgotPasswordPage = () => {
-  const { darkMode, students, adminUsers, signatories, currentUser, showToast } = useContext(AppContext);
+  const { darkMode, students, adminUsers, signatories, validators, currentUser, showToast } = useContext(AppContext);
   const navigate = useNavigate();
   
   useEffect(() => {
@@ -32,15 +32,20 @@ const ForgotPasswordPage = () => {
 
     let matchedUser = null;
     let table = '';
-    
-    const sMatch = students.find(s => s.email === email);
+
+    // Query DB directly since AppContext no longer downloads all users for unauthenticated guests
+    let { data: sMatch } = await supabase.from('students').select('*').eq('email', email).maybeSingle();
     if (sMatch) { matchedUser = sMatch; table = 'students'; }
     else {
-      const aMatch = adminUsers.find(a => a.email === email);
+      let { data: aMatch } = await supabase.from('admin_users').select('*').eq('email', email).maybeSingle();
       if (aMatch) { matchedUser = aMatch; table = 'admin_users'; }
       else {
-        const sigMatch = signatories.find(si => si.email === email);
+        let { data: sigMatch } = await supabase.from('signatories').select('*').eq('email', email).maybeSingle();
         if (sigMatch) { matchedUser = sigMatch; table = 'signatories'; }
+        else {
+          let { data: valMatch } = await supabase.from('validators').select('*').eq('email', email).maybeSingle();
+          if (valMatch) { matchedUser = valMatch; table = 'validators'; }
+        }
       }
     }
 
@@ -55,7 +60,12 @@ const ForgotPasswordPage = () => {
 
     try {
       const templateParams = { to_email: email, to_name: matchedUser.name || matchedUser.firstname || "User", message: `Your password reset code is: ${code}` };
-      await emailjs.send('service_0r4tx49', 'template_gk42m8r', templateParams, 'hZ46URb2jaXrMXLME');
+      await emailjs.send(
+        import.meta.env.VITE_EMAILJS_SERVICE_ID || 'service_0r4tx49',
+        import.meta.env.VITE_EMAILJS_TEMPLATE_ID || 'template_gk42m8r',
+        templateParams,
+        import.meta.env.VITE_EMAILJS_PUBLIC_KEY || 'hZ46URb2jaXrMXLME'
+      );
       setStep(1);
     } catch (err) {
       console.error("EmailJS Error:", err);

@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useContext, createContext, useMemo, useRef } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation, Link, NavLink, Outlet } from 'react-router-dom';
+import React, { useState, useContext } from 'react';
+import { Link } from 'react-router-dom';
 import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
@@ -41,7 +41,16 @@ const RequirementsPage = () => {
     if (!formData.description?.trim()) return showToast("Description is required.", "error");
     const autoTitle = formData.description.trim().substring(0, 60) || 'Requirement';
     
-    const assignedOffice = isAdmin ? formData.office : currentUser?.office;
+    let assignedOffice = isAdmin ? formData.office : currentUser?.office;
+
+    // Normalize legacy office names in case the user hasn't logged out since the DB migration
+    const legacyMap = {
+      "Dean's Office": "Department Dean",
+      "Dept. Treasurer": "Department Treasurer",
+      "Dept. Governor": "Department Governor",
+      "Dept. Adviser": "Department Adviser"
+    };
+    if (legacyMap[assignedOffice]) assignedOffice = legacyMap[assignedOffice];
 
     if (editingId) {
       // Non-admins can only edit requirements they posted
@@ -146,7 +155,7 @@ const RequirementsPage = () => {
 
       {showModal && (
         <ModalPortal>
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.30)', backdropFilter: 'blur(2px)', WebkitBackdropFilter: 'blur(2px)', transition: 'opacity 0.2s ease', overflowY: 'auto' }} className="flex items-start sm:items-center justify-center p-4 py-6 animate-fade-in">
+        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.30)', transition: 'opacity 0.2s ease', overflowY: 'auto' }} className="flex items-start sm:items-center justify-center p-4 py-6 animate-fade-in">
           <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-[0_30px_60px_rgba(0,0,0,0.12)] border border-slate-200/50 dark:border-slate-800/50 transform transition-opacity duration-200 ease-in-out">
             <h2 className="text-2xl font-black mb-2 text-slate-800 dark:text-white">{editingId ? 'Edit Configuration' : 'Define New Requirement'}</h2>
             <p className="text-slate-500 dark:text-slate-400 mb-6 text-sm">Dictate explicit instructions for students completing their clearance under {currentUser?.office}.</p>

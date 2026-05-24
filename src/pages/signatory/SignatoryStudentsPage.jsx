@@ -1,16 +1,21 @@
-import React, { useState, useEffect, useContext, createContext, useMemo, useRef } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation, Link, NavLink, Outlet } from 'react-router-dom';
+import React, { useState, useContext, useMemo, useEffect } from 'react';
 import { supabase } from '../../supabaseClient';
-import { DashboardIcon, StudentsIcon, PenIcon, ShieldIcon, BookIcon, BuildingIcon, FileCheckIcon, FileTextIcon, SunIcon, MoonIcon, CheckCircleIcon, XCircleIcon, AlertTriangleIcon, CalendarIcon, UserIcon, KeyIcon, LogOutIcon, EyeIcon, EyeOffIcon, PlusIcon, SaveIcon, Trash2Icon, FileSignatureIcon, UploadIcon, DownloadIcon, ChevronRightIcon, SearchIcon, MenuIcon, XIcon, SettingsIcon } from '../../icons';
+import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon, LockIcon, KeyIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import * as XLSX from 'xlsx';
 import { Card } from '../../components/Navigation';
 import { Modal, ModalPortal } from '../../components/Navigation';
 
+
 const SignatoryStudentsPage = () => {
-  const { students, setStudents, currentUser, signatories, showToast, showConfirm, logAction, courses, departments, yearLevels, signingEnabled, offices } = useContext(AppContext);
+  const { students, setStudents, currentUser, showToast, showConfirm, logAction, courses, departments, yearLevels, signingEnabled, validators: contextValidators, officeDependencies } = useContext(AppContext);
   const [search, setSearch] = useState('');
   const [selectedStudents, setSelectedStudents] = useState([]);
+  
+  // Use validators directly from AppContext — it already subscribes to real-time changes globally.
+  // No need for a local duplicate subscription or state.
+  const validatorsList = contextValidators || [];
+
   const [activeStatusFilters, setActiveStatusFilters] = useState([]);
   const [activeCourseFilters, setActiveCourseFilters] = useState([]);
   const [activeYearFilters, setActiveYearFilters] = useState([]);
@@ -24,15 +29,18 @@ const SignatoryStudentsPage = () => {
   // Dept-scoped roles (Dean, Treasurer, Governor, Adviser) only see their own dept students
   const isDeptSpecific = ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(currentUser?.role);
   const userDeptCode = (currentUser?.dept_code || '').trim().toLowerCase();
-  // Find the full name of the signatory's department to allow "Name to Code" legacy matching
-  const userDeptName = (departments.find(d => (d.code || '').toLowerCase() === userDeptCode)?.name || '').trim().toLowerCase();
+  const targetDept = departments.find(d => (d.code || '').toLowerCase() === userDeptCode);
+  const userDeptName = (targetDept?.name || '').trim().toLowerCase();
+  const assignedCourses = targetDept?.assignedCourses || [];
 
   const visibleStudents = isDeptSpecific && userDeptCode
     ? students.filter(s => {
         const sDeptCode = (s.department || '').trim().toLowerCase();
         const sDeptName = (s.dept || '').trim().toLowerCase();
-        // Match by code OR match by legacy full name field
-        return sDeptCode === userDeptCode || (sDeptName !== '' && sDeptName === userDeptName);
+        const matchesCode = sDeptCode === userDeptCode;
+        const matchesName = sDeptName !== '' && sDeptName === userDeptName;
+        const matchesCourse = assignedCourses.includes(s.course);
+        return matchesCode || matchesName || matchesCourse;
       })
     : students;
 
@@ -50,20 +58,78 @@ const SignatoryStudentsPage = () => {
     return 'Pending';
   };
 
-  const filtered = visibleStudents.filter(s => {
-    const clearanceStatus = getCurrentClearanceStatus(s);
-    const matchSearch = (s.name?.toLowerCase() || '').includes(search.toLowerCase()) || (s.id?.toLowerCase() || '').includes(search.toLowerCase());
-    const matchStatus = activeStatusFilters.length === 0 || activeStatusFilters.includes(clearanceStatus);
-    const matchCourse = activeCourseFilters.length === 0 || activeCourseFilters.includes(s.course);
-    const matchYear = activeYearFilters.length === 0 || activeYearFilters.includes(s.yearLevel);
-    const matchDept = activeDeptFilters.length === 0 
-      || activeDeptFilters.includes(s.department)
-      || activeDeptFilters.some(code => {
-          const deptFullName = (departments.find(d => (d.code || '') === code)?.name || '').trim().toLowerCase();
-          return deptFullName !== '' && deptFullName === (s.dept || '').trim().toLowerCase();
-        });
-    return matchSearch && matchStatus && matchCourse && matchYear && matchDept;
-  }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || ''));
+  // Normalize office names to handle legacy formats (e.g., "Department Treasurer" vs "Dept. Treasurer")
+  const normalizeOfficeName = (office) => {
+    if (!office) return '';
+    const normalized = office
+      .replace(/^Department /, 'Dept. ')
+      .replace(/^Dept\.? /, 'Dept. ')
+      .trim();
+    return normalized;
+  };
+
+  // Check if a validator is assigned to this signatory's office context
+  const currentUserDeptCode = (currentUser?.dept_code || '').trim().toUpperCase();
+  const currentUserOffice = normalizeOfficeName(currentUser?.office);
+
+  const officeHasValidator = (validatorsList || []).some(v => {
+    const vOffice = normalizeOfficeName(v.office);
+    const vDept = (v.dept_code || '').trim().toUpperCase();
+
+    // Office must match exactly (after normalization)
+    if (vOffice !== currentUserOffice) return false;
+
+    if (currentUserDeptCode && vDept) {
+      // Both are dept-scoped — dept codes must match
+      return vDept === currentUserDeptCode;
+    }
+
+    if (!currentUserDeptCode && !vDept) {
+      // Both are global (no dept) — office match is enough
+      return true;
+    }
+
+    // One is dept-scoped and the other is global — not a match
+    return false;
+  });
+
+  // Helper: check if validator has approved this student for this office
+  const isValidatorApproved = (student) => {
+    if (!officeHasValidator) return true; // No validator assigned → treat as always approved
+    const approvals = student.requirement_approvals || {};
+    // Check normalized form, raw session form
+    if (approvals[currentUserOffice] === 'Approved') return true;
+    if (approvals[currentUser?.office] === 'Approved') return true;
+    // Also check against the validator's actual canonical office name from DB
+    // (RPC stores approval under the validator's DB office, not the signatory's office)
+    const matchingValidator = (validatorsList || []).find(v => {
+      const vOffice = normalizeOfficeName(v.office);
+      const vDept = (v.dept_code || '').trim().toUpperCase();
+      if (vOffice !== currentUserOffice) return false;
+      if (currentUserDeptCode && vDept) return vDept === currentUserDeptCode;
+      if (!currentUserDeptCode && !vDept) return true;
+      return false;
+    });
+    if (matchingValidator && approvals[matchingValidator.office] === 'Approved') return true;
+    return false;
+  };
+
+  const filtered = useMemo(() => {
+    return visibleStudents.filter(s => {
+      const clearanceStatus = getCurrentClearanceStatus(s);
+      const matchSearch = (s.name?.toLowerCase() || '').includes(search.toLowerCase()) || (s.id?.toLowerCase() || '').includes(search.toLowerCase());
+      const matchStatus = activeStatusFilters.length === 0 || activeStatusFilters.includes(clearanceStatus);
+      const matchCourse = activeCourseFilters.length === 0 || activeCourseFilters.includes(s.course);
+      const matchYear = activeYearFilters.length === 0 || activeYearFilters.includes(s.yearLevel);
+      const matchDept = activeDeptFilters.length === 0 
+        || activeDeptFilters.includes(s.department)
+        || activeDeptFilters.some(code => {
+            const deptFullName = (departments.find(d => (d.code || '') === code)?.name || '').trim().toLowerCase();
+            return deptFullName !== '' && deptFullName === (s.dept || '').trim().toLowerCase();
+          });
+      return matchSearch && matchStatus && matchCourse && matchYear && matchDept;
+    }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || ''));
+  }, [visibleStudents, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, departments]);
 
   const toggleSelection = (id) => {
     if (selectedStudents.includes(id)) {
@@ -90,24 +156,46 @@ const SignatoryStudentsPage = () => {
     }
   };
 
+  // ── Secret Key Modal state (must be declared before any function that uses it) ──
+  const [keyModalState, setKeyModalState] = useState(null); // { student, resolve }
+  const [keyInput, setKeyInput] = useState('');
+
+  const requestSecretKey = (student) => {
+    return new Promise((resolve) => {
+      setKeyInput('');
+      setKeyModalState({ student, resolve });
+    });
+  };
+
+  const handleKeySubmit = () => {
+    const localModalState = keyModalState;
+    setKeyModalState(null);
+    localModalState?.resolve(keyInput);
+  };
+
   const exportToExcel = () => {
     try {
       const office = currentUser?.office || 'Unknown Office';
-      const headerRow = [
-        'ID', 'Full Name', 'Course', 'Department', 'Year Level', 'Account Status', `${office} Status`
-      ];
+      const headerRow = officeHasValidator 
+        ? ['ID', 'Full Name', 'Course', 'Department', 'Year Level', 'Validator Approval', `${office} Signatory Status`]
+        : ['ID', 'Full Name', 'Course', 'Department', 'Year Level', `${office} Signatory Status`];
 
       const rows = filtered.map(s => {
         const isSigned = s.office_clearances?.[office] === 'Cleared';
-        return [
+        const row = [
           s.id || '—',
           s.name || `${s.firstname || ''} ${s.lastname || ''}`.trim() || '—',
           s.course || '—',
           s.department || '—',
-          s.yearLevel || '—',
-          s.account_status || 'Active',
-          isSigned ? 'Signed' : 'Unsigned'
+          s.yearLevel || '—'
         ];
+        
+        if (officeHasValidator) {
+          row.push(isValidatorApproved(s) ? 'Approved' : 'Pending');
+        }
+        
+        row.push(isSigned ? 'Signed' : 'Unsigned');
+        return row;
       });
 
       const worksheetData = [headerRow, ...rows];
@@ -115,7 +203,12 @@ const SignatoryStudentsPage = () => {
       
       const colWidths = Array(headerRow.length).fill({ wch: 15 });
       colWidths[1] = { wch: 30 }; // wider name
-      colWidths[6] = { wch: 25 }; // wider status
+      if (officeHasValidator) {
+        colWidths[5] = { wch: 18 }; // Validator Approval
+        colWidths[6] = { wch: 18 }; // Signatory Status
+      } else {
+        colWidths[5] = { wch: 18 }; // Signatory Status
+      }
       worksheet['!cols'] = colWidths;
 
       const workbook = XLSX.utils.book_new();
@@ -135,6 +228,16 @@ const SignatoryStudentsPage = () => {
   };
 
   const handleBulkAction = async (actionType) => {
+    const office = currentUser?.office;
+    // Check validator approval for approve action (only if office has a validator assigned)
+    if (actionType === 'Cleared' && officeHasValidator) {
+      const studentsToApprove = filtered.filter(s => selectedStudents.includes(s.id));
+      const withoutValidatorApproval = studentsToApprove.filter(s => !isValidatorApproved(s));
+      if (withoutValidatorApproval.length > 0) {
+        showToast(`⚠️ ${withoutValidatorApproval.length} selected student(s) have not been approved by Validator yet. Only students with Validator approval can be approved by you.`, 'error');
+        return;
+      }
+    }
     const enteredKey = await requestSecretKey({ name: `${selectedStudents.length} selected student(s)`, office_clearances: {} });
     if (!enteredKey) return;
 
@@ -170,11 +273,20 @@ const SignatoryStudentsPage = () => {
 
   const handleApproveAll = async () => {
     if (filtered.length === 0) return showToast('No students to approve.', 'error');
+    const office = currentUser?.office;
+
+    // Check validator approval for all students (only if office has a validator assigned)
+    if (officeHasValidator) {
+      const withoutValidatorApproval = filtered.filter(s => !isValidatorApproved(s));
+      if (withoutValidatorApproval.length > 0) {
+        showToast(`⚠️ ${withoutValidatorApproval.length} displayed student(s) have not been approved by Validator. Only students with Validator approval can be approved.`, 'error');
+        return;
+      }
+    }
     const enteredKey = await requestSecretKey({ name: `all ${filtered.length} displayed student(s)`, office_clearances: {} });
     if (!enteredKey) return;
-    if (!await showConfirm(`Approve clearance for ALL ${filtered.length} displayed students at ${currentUser?.office}? This cannot be undone easily.`)) return;
+    if (!await showConfirm(`Approve clearance for ALL ${filtered.length} displayed students at ${office}? This cannot be undone easily.`)) return;
 
-    const office = currentUser?.office;
     const toUpdateIds = filtered.filter(s => (s.office_clearances?.[office] || 'Pending') !== 'Cleared').map(s => s.id);
     if (toUpdateIds.length === 0) return showToast('All displayed students are already approved!', 'error');
 
@@ -232,29 +344,20 @@ const SignatoryStudentsPage = () => {
     }
   };
 
-  const [keyModalState, setKeyModalState] = useState(null); // { student, resolve }
-  const [keyInput, setKeyInput] = useState('');
-
-  const requestSecretKey = (student) => {
-    return new Promise((resolve) => {
-      setKeyInput('');
-      setKeyModalState({ student, resolve });
-    });
-  };
-
-  const handleKeySubmit = () => {
-    const localModalState = keyModalState;
-    setKeyModalState(null);
-    localModalState?.resolve(keyInput); // Resolve with the entered key
-  };
 
   const toggleClearance = async (student) => {
-    const enteredKey = await requestSecretKey(student);
-    if (!enteredKey) return;
-    
     const office = currentUser?.office;
+
     const currentStatus = student.office_clearances?.[office] || 'Pending';
     const newStatus = currentStatus === 'Pending' ? 'Cleared' : 'Pending';
+
+    // If approving (going Pending → Cleared), check validator has approved first
+    if (newStatus === 'Cleared' && officeHasValidator && !isValidatorApproved(student)) {
+      return showToast(`⚠️ ${student.name} must be approved by the Validator before you can clear them.`, 'error');
+    }
+
+    const enteredKey = await requestSecretKey(student);
+    if (!enteredKey) return;
 
     const { data, error } = await supabase.rpc('verify_and_sign_clearance', {
       p_signatory_email: currentUser?.email,
@@ -300,6 +403,17 @@ const SignatoryStudentsPage = () => {
         </div>
       </div>
 
+      {/* Office Locked Banner */}
+      {officeDependencies?.[currentUser?.office] && (
+        <div className="bg-blue-100 dark:bg-blue-900/30 border-l-4 border-blue-500 text-blue-800 dark:text-blue-300 p-5 rounded-r-2xl shadow-sm text-sm flex flex-col sm:flex-row items-start sm:items-center gap-4 animate-fade-in">
+          <LockIcon className="w-6 h-6 shrink-0" />
+          <div className="flex-1">
+            <span className="font-bold block">Office Workflow Status</span>
+            <span className="opacity-90 text-sm">This office requires the following to be cleared first: <strong>{(officeDependencies[currentUser?.office] || []).join(', ')}</strong></span>
+          </div>
+        </div>
+      )}
+
       {!signingEnabled && (
         <div className="bg-amber-100 dark:bg-amber-900/30 border-l-4 border-amber-500 text-amber-800 dark:text-amber-400 p-5 rounded-r-2xl shadow-sm text-sm font-bold flex flex-col sm:flex-row items-start sm:items-center gap-4 animate-fade-in my-6">
           <AlertTriangleIcon className="w-8 h-8 shrink-0 animate-pulse" />
@@ -343,8 +457,8 @@ const SignatoryStudentsPage = () => {
             <div className="flex flex-col gap-1.5">
               <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Academic Course</span>
               <div className="grid grid-cols-3 gap-1">
-                {(isDeptSpecific && currentUser?.dept_code 
-                    ? courses.filter(c => departments.find(d => (d.code || '').trim().toLowerCase() === userDeptCode)?.assignedCourses?.includes(c.code)) 
+                {(isDeptSpecific && userDeptCode 
+                    ? courses.filter(c => assignedCourses.includes(c.code)) 
                     : courses).map(c => (
                   <button key={c.id} onClick={() => toggleFilter(setActiveCourseFilters, activeCourseFilters, c.code)}
                     className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-all border-2 truncate ${activeCourseFilters.includes(c.code) ? 'bg-[#092B9C] text-white border-blue-800' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`} title={c.name}>
@@ -403,7 +517,7 @@ const SignatoryStudentsPage = () => {
                        onChange={toggleSelectAll} 
                      />
                    </th>
-                   <th className="p-4">ID</th><th className="p-4">Name</th><th className="p-4">Course</th><th className="p-4">Year Level</th><th className="p-4">Status</th><th className="p-4 text-center">Action</th>
+                   <th className="p-4">ID</th><th className="p-4">Name</th><th className="p-4">Course</th><th className="p-4">Year Level</th>{officeHasValidator && <th className="p-4">Validator</th>}<th className="p-4">Status</th><th className="p-4 text-center">Action</th>
                  </tr>
                </thead>
               <tbody className="text-slate-700 dark:text-slate-300">
@@ -416,19 +530,39 @@ const SignatoryStudentsPage = () => {
                       />
                     </td>
                     <td className="p-4 font-bold text-slate-900 dark:text-white">{s.id}</td>
-                    <td className="p-4 font-bold">{s.name}</td>
+                    <td className="p-4 font-bold">
+                      {s.name}
+                    </td>
                     <td className="p-4">
                       <span className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2 py-1 rounded text-xs font-black">{s.course}</span>
                     </td>
                     <td className="p-4 text-slate-500 text-xs font-bold">{s.yearLevel || 'N/A'}</td>
+                    {officeHasValidator && <td className="p-4">{(() => {
+                      const validatorApproved = isValidatorApproved(s);
+                      return (
+                        <span className={`px-2 py-1 rounded text-xs font-black uppercase inline-flex items-center gap-1 ${validatorApproved ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' : 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400'}`}>
+                          {validatorApproved ? <CheckCircleIcon className="w-3 h-3" /> : <AlertTriangleIcon className="w-3 h-3" />}
+                          {validatorApproved ? 'Approved' : 'Pending'}
+                        </span>
+                      );
+                    })()}</td>}
                     <td className="p-4">{(() => {
                       const isSigned = getCurrentClearanceStatus(s) === 'Cleared';
                        return <span className={`px-2 py-1 rounded text-xs font-black uppercase ${isSigned ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'}`}>{isSigned ? '✓ Signed' : 'Not Signed'}</span>;
                     })()}</td>
                     <td className="p-4 text-center">{(() => {
                       const isSigned = getCurrentClearanceStatus(s) === 'Cleared';
-                       if (!signingEnabled) {
+                      const validatorApproved = isValidatorApproved(s);
+                      if (!signingEnabled) {
                         return <button disabled className="bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-600 px-4 py-2 rounded-lg font-bold cursor-not-allowed shadow-inner transition whitespace-nowrap"><XCircleIcon className="w-4 h-4 inline-block mr-1 -mt-0.5" />Disabled By Admin</button>;
+                      }
+                      
+                      if (officeHasValidator && !validatorApproved && !isSigned) {
+                        return (
+                          <span className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400 font-bold text-xs" title="Student must be approved by Validator before signatory can approve.">
+                            <AlertTriangleIcon className="w-4 h-4 mr-1" /> Awaiting Validator Approval
+                          </span>
+                        );
                       }
                       return isSigned
                         ? <button onClick={() => toggleClearance(s)} className="bg-rose-100 text-rose-800 px-3 py-2 rounded-lg font-bold hover:bg-rose-200 transition shadow-sm whitespace-nowrap">Remove Approval</button>
@@ -436,7 +570,7 @@ const SignatoryStudentsPage = () => {
                     })()}</td>
                   </tr>
                 ))}
-                {filtered.length === 0 && (<tr><td colSpan="7" className="p-8 text-center"><div className="flex flex-col items-center gap-2 text-slate-500"><span className="text-4xl">🎓</span><p className="font-bold text-slate-700 dark:text-slate-200">No students found</p>{isDeptSpecific && userDeptCode ? <p className="text-sm">No registered students matched department <span className="font-black text-indigo-600 dark:text-indigo-400">{currentUser?.dept_code}</span>. Make sure students are registered and assigned to the correct department.</p> : <p className="text-sm">No students match your current filters.</p>}</div></td></tr>)}
+                {filtered.length === 0 && (<tr><td colSpan="8" className="p-8 text-center"><div className="flex flex-col items-center gap-2 text-slate-500"><span className="text-4xl">🎓</span><p className="font-bold text-slate-700 dark:text-slate-200">No students found</p>{isDeptSpecific && userDeptCode ? <p className="text-sm">No registered students matched department <span className="font-black text-indigo-600 dark:text-indigo-400">{currentUser?.dept_code}</span>. Make sure students are registered and assigned to the correct department.</p> : <p className="text-sm">No students match your current filters.</p>}</div></td></tr>)}
               </tbody>
            </table>
          </div>
@@ -445,7 +579,7 @@ const SignatoryStudentsPage = () => {
     {/* Secret Key Verification Modal */}
     {keyModalState && (
       <ModalPortal>
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.50)', backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)' }} className="flex items-center justify-center p-4 animate-fade-in">
+        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.50)' }} className="flex items-center justify-center p-4 animate-fade-in">
           <div className="w-full max-w-sm bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-[0_30px_60px_rgba(0,0,0,0.20)] border border-amber-200/50 dark:border-amber-800/50">
             <div className="flex items-center gap-3 mb-2">
               <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center shrink-0">

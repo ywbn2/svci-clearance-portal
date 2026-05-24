@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useContext, createContext, useMemo, useRef } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation, Link, NavLink, Outlet } from 'react-router-dom';
+import React, { useState, useEffect, useContext } from 'react';
+import { Link } from 'react-router-dom';
 import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
@@ -16,19 +16,20 @@ const AuditLogsPage = () => {
 
   const isAdmin = currentUser?.roleType !== 'Signatory' && currentUser?.roleType !== 'Student';
 
-  const fetchLogs = async () => {
-    setLoading(true);
-    let query = supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200);
-    if (!isAdmin) {
-      // Signatories filter by their own user_id (which logAction stores as user.id)
-      query = query.eq('user_id', currentUser?.id || '');
-    }
-    const { data, error } = await query;
-    if (!error && data) setLogs(data);
-    setLoading(false);
-  };
-
-  useEffect(() => { fetchLogs(); }, [currentUser?.id]);
+  useEffect(() => {
+    const fetchLogs = async () => {
+      setLoading(true);
+      let query = supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200);
+      if (!isAdmin) {
+        // Signatories filter by their own user_id (which logAction stores as user.id)
+        query = query.eq('user_id', currentUser?.id || '');
+      }
+      const { data, error } = await query;
+      if (!error && data) setLogs(data);
+      setLoading(false);
+    };
+    fetchLogs();
+  }, [currentUser?.id, isAdmin]);
 
   const handleClearLogs = async () => {
     const sig = signatories.find(s => s.id === currentUser?.id);
@@ -130,7 +131,17 @@ const AuditLogsPage = () => {
           <button onClick={exportToExcel} className="bg-emerald-600 text-white px-4 py-2 rounded-xl font-bold hover:bg-emerald-700 transition text-sm flex items-center gap-2">
             📊 Export Excel
           </button>
-          <button onClick={fetchLogs} className="bg-[#092B9C] text-white px-4 py-2 rounded-xl font-bold hover:bg-blue-800 transition text-sm flex items-center gap-2">
+          <button onClick={() => {
+            setLoading(true);
+            let query = supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200);
+            if (!isAdmin) {
+              query = query.eq('user_id', currentUser?.id || '');
+            }
+            query.then(({ data, error }) => {
+              if (!error && data) setLogs(data);
+              setLoading(false);
+            });
+          }} className="bg-[#092B9C] text-white px-4 py-2 rounded-xl font-bold hover:bg-blue-800 transition text-sm flex items-center gap-2">
             ↻ Refresh
           </button>
           {!isAdmin && (
@@ -143,7 +154,7 @@ const AuditLogsPage = () => {
 
       {/* Secret Key Modal for Clear Logs */}
       {showClearModal && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(3px)' }} className="flex items-center justify-center p-4 animate-fade-in">
+        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.35)' }} className="flex items-center justify-center p-4 animate-fade-in">
           <div className="w-full max-w-sm bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700">
             <h3 className="text-xl font-black text-slate-800 dark:text-white mb-1">Confirm Log Clearance</h3>
             <p className="text-sm text-slate-500 dark:text-slate-400 mb-5">Enter your <strong>Secret Key</strong> to permanently delete all your audit logs. This cannot be undone.</p>

@@ -5,6 +5,7 @@ import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
 import { YEAR_DAYS, computeExpirationDate } from '../../utils/helpers';
 import emailjs from '@emailjs/browser';
+import bcrypt from 'bcryptjs';
 
 const SignupPage = () => {
   const { darkMode, courses, departments, students, setStudents, yearLevels, currentUser, eligibleStudents, offices } = useContext(AppContext);
@@ -153,7 +154,7 @@ const SignupPage = () => {
       course: formData.course,
       dept: assignedDept,
       email: formData.email,
-      password: formData.password,
+      password: bcrypt.hashSync(formData.password, 10),
       signup_date: signupDate,
       expiration_date: expirationDate,
       account_status: 'Active',

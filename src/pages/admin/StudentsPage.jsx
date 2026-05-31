@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx';
 import { Card } from '../../components/Navigation';
 import { Modal, ModalPortal } from '../../components/Navigation';
 import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays } from '../../utils/helpers';
+import bcrypt from 'bcryptjs';
 
 const EditDaysModal = ({ student, onClose, onConfirm }) => {
   const [days, setDays] = useState(0);
@@ -85,12 +86,44 @@ const EditDaysModal = ({ student, onClose, onConfirm }) => {
     </ModalPortal>
   );
 };
+const isStudentOfficeCleared = (student, office) => {
+  if (!student || !student.office_clearances) return false;
+  if (student.office_clearances[office] === 'Cleared') return true;
+  // Check if there is a department-scoped key ending in " " + office (e.g. "CSD Department Dean")
+  return Object.keys(student.office_clearances).some(k => 
+    k.endsWith(` ${office}`) && student.office_clearances[k] === 'Cleared'
+  );
+};
 
 const EditClearanceModal = ({ student, offices, onClose, onConfirm }) => {
+  const { signatories } = useContext(AppContext);
+
+  const getClearanceKey = (o) => {
+    // 1. Check if there's already a key ending in " " + o in student.office_clearances
+    const existingKey = Object.keys(student.office_clearances || {}).find(k => k.endsWith(` ${o}`));
+    if (existingKey) return existingKey;
+
+    // 2. Otherwise, check if this office is department-scoped for this student
+    const sDept = (student.department || student.dept || '').trim().toUpperCase();
+    const isDeptScoped = (signatories || []).some(sig => 
+      ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(sig.role) &&
+      sig.office === o &&
+      (sig.dept_code || '').trim().toUpperCase() === sDept
+    );
+
+    if (isDeptScoped && sDept) {
+      return `${sDept} ${o}`;
+    }
+    return o;
+  };
+
   const [clearances, setClearances] = useState(() => {
     const init = {};
     const existing = student.office_clearances || {};
-    offices.forEach(o => { init[o] = existing[o] === 'Cleared'; });
+    offices.forEach(o => {
+      const key = getClearanceKey(o);
+      init[o] = existing[key] === 'Cleared';
+    });
     return init;
   });
   
@@ -128,8 +161,11 @@ const EditClearanceModal = ({ student, offices, onClose, onConfirm }) => {
   };
 
   const handleApply = () => {
-    const result = {};
-    offices.forEach(o => { result[o] = clearances[o] ? 'Cleared' : 'Pending'; });
+    const result = { ...student.office_clearances };
+    offices.forEach(o => {
+      const key = getClearanceKey(o);
+      result[key] = clearances[o] ? 'Cleared' : 'Pending';
+    });
     onConfirm(student, result);
   };
 
@@ -223,7 +259,7 @@ const StudentsPage = () => {
           s.expiration_date || '—'
         ];
         offices.forEach(o => { 
-          row.push((s.office_clearances?.[o] === 'Cleared') ? 'Signed' : 'Unsigned'); 
+          row.push(isStudentOfficeCleared(s, o) ? 'Signed' : 'Unsigned'); 
         });
         return row;
       });
@@ -327,7 +363,7 @@ const StudentsPage = () => {
         yearLevel: student.yearLevel || '',
         course: student.course || '',
         email: student.email || '',
-        password: student.password || ''
+        password: ''
       });
     } else {
       setEditingId(null);
@@ -352,13 +388,23 @@ const StudentsPage = () => {
       yearLevel: formData.yearLevel || null,
       course: formData.course,
       dept: assignedDept,
-      email: formData.email,
-      password: formData.password
+      email: formData.email
     };
 
     if (editingId) {
+      if (formData.password) {
+        if (formData.password.length < 8) return showToast("Password must be at least 8 characters.", "error");
+        saveData.password = bcrypt.hashSync(formData.password, 10);
+      }
       const rollback = [...students];
-      setStudents(students.map(s => s.id === editingId ? { ...s, ...saveData } : s));
+      setStudents(students.map(s => {
+        if (s.id === editingId) {
+          const next = { ...s, ...saveData };
+          if (!saveData.password) next.password = s.password;
+          return next;
+        }
+        return s;
+      }));
       
       const { error } = await supabase.from('students').update(saveData).eq('id', editingId);
       
@@ -371,9 +417,15 @@ const StudentsPage = () => {
         showToast('Update failed: ' + (error.message || JSON.stringify(error)), 'error');
       }
     } else {
+      if (!formData.password) return showToast("Password is required for new students!", "error");
+      if (formData.password.length < 8) return showToast("Password must be at least 8 characters.", "error");
+      
+      const finalSaveData = { ...saveData };
+      finalSaveData.password = bcrypt.hashSync(formData.password, 10);
+
       const initialClearances = {};
       (offices || []).forEach(o => { initialClearances[o] = 'Pending'; });
-      const insertData = { id: formData.id, ...saveData, office_clearances: initialClearances };
+      const insertData = { id: formData.id, ...finalSaveData, office_clearances: initialClearances };
       const rollback = [...students];
       setStudents([...students, insertData]);
       
@@ -610,7 +662,7 @@ const StudentsPage = () => {
                         .filter(sig => ['Dept. Dean','Dept. Treasurer','Dept. Governor','Dept. Adviser'].includes(sig.role) && (sig.dept_code||'').trim().toLowerCase() === sCode)
                         .map(sig => sig.office).filter(Boolean);
                       const allOff = [...new Set([...offices, ...deptOff])];
-                      const signedCount = allOff.filter(o => student.office_clearances?.[o] === 'Cleared').length;
+                      const signedCount = allOff.filter(o => isStudentOfficeCleared(student, o)).length;
                      const total = allOff.length;
                      const percentage = total === 0 ? 0 : Math.round((signedCount / total) * 100);
                      const colorClass = percentage === 100 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400' : percentage >= 50 ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-400' : 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-400';
@@ -757,7 +809,7 @@ const StudentsPage = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-black uppercase text-slate-500 mb-1.5">Secret Password</label>
-                  <input type="text" placeholder="Assign highly secure password..." value={formData.password} onChange={e => setFormData({ ...formData, password: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-rose-300 focus:ring-1 focus:ring-rose-300 transition shadow-sm font-medium" />
+                  <input type="text" placeholder={editingId ? "New Password (leave blank to keep unchanged)" : "Assign highly secure password..."} value={formData.password} onChange={e => setFormData({ ...formData, password: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-rose-300 focus:ring-1 focus:ring-rose-300 transition shadow-sm font-medium" />
                 </div>
               </div>
 

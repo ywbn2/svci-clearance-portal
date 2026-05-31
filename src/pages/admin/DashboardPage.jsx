@@ -7,11 +7,21 @@ import { DashboardIcon, StudentsIcon, PenIcon, ShieldIcon, BookIcon, BuildingIco
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
 import { getAccountStatus } from '../../utils/helpers';
+import bcrypt from 'bcryptjs';
 
 const DashboardPage = () => {
   const navigate = useNavigate();
   const { signingEnabled, setSigningEnabled, students, showToast, offices, signatories, validators, adminUsers, showConfirm, logAction, currentUser } = useContext(AppContext);
   const isSuperAdmin = currentUser?.role === 'Super Admin';
+
+  const getStudentOfficeStatus = (student, office) => {
+    if (!student || !student.office_clearances) return 'Pending';
+    if (student.office_clearances[office]) return student.office_clearances[office];
+    // Check if there is a department-scoped key ending in " " + office (e.g. "CSD Department Dean")
+    const scopedKey = Object.keys(student.office_clearances).find(k => k.endsWith(` ${office}`));
+    if (scopedKey) return student.office_clearances[scopedKey];
+    return 'Pending';
+  };
 
   // --- Wipe All Data: Password Modal State ---
   const [showWipeModal, setShowWipeModal] = useState(false);
@@ -35,7 +45,7 @@ const DashboardPage = () => {
       const wb1 = XLSX.utils.book_new();
       const studentHeaders = ['Student ID', 'Name', 'Course', 'Year Level', 'Email', 'Overall Status', ...offices.map(o => `[${o}]`), 'Account Expiry'];
       const studentRows = students.map(s => {
-        const cleared = offices.filter(o => s.office_clearances?.[o] === 'Cleared').length;
+        const cleared = offices.filter(o => getStudentOfficeStatus(s, o) === 'Cleared').length;
         const total = offices.length;
         const overallStatus = total === 0 ? 'N/A' : cleared === total ? '100% Cleared' : `${Math.round((cleared / total) * 100)}% (${cleared}/${total})`;
         return [
@@ -45,7 +55,7 @@ const DashboardPage = () => {
           s.year_level || s.yearLevel || '—',
           s.email || '—',
           overallStatus,
-          ...offices.map(o => s.office_clearances?.[o] || 'Pending'),
+          ...offices.map(o => getStudentOfficeStatus(s, o)),
           s.expiry_date ? formatTime(s.expiry_date) : '—'
         ];
       });
@@ -112,12 +122,12 @@ const DashboardPage = () => {
   };
 
   const handleWipeConfirm = async () => {
-    // 1. Verify superadmin password against admin_users table
+    // 1. Verify superadmin password against admin_users table (bcrypt-aware)
     const adminRecord = adminUsers.find(
       u => (u.id === currentUser?.id || u.email === currentUser?.email) && u.role === 'Super Admin'
     );
     const expectedPassword = adminRecord?.password || currentUser?.password || '';
-    if (!expectedPassword || wipePassword.trim() !== expectedPassword.trim()) {
+    if (!expectedPassword || !bcrypt.compareSync(wipePassword.trim(), expectedPassword)) {
       showToast('Incorrect password. Wipe was NOT performed.', 'error');
       return;
     }
@@ -162,7 +172,7 @@ const DashboardPage = () => {
                 .filter(sig => ['Dept. Dean','Dept. Treasurer','Dept. Governor','Dept. Adviser'].includes(sig.role) && (sig.dept_code||'').trim().toLowerCase() === sCode)
                 .map(sig => sig.office).filter(Boolean);
               const allOffices = [...new Set([...offices, ...deptScopedForStudent])];
-              return allOffices.length > 0 && allOffices.every(o => s.office_clearances?.[o] === 'Cleared');
+              return allOffices.length > 0 && allOffices.every(o => getStudentOfficeStatus(s, o) === 'Cleared');
             }).length, color: "border-teal-500 text-teal-600 dark:text-teal-400" }
         ].map((s, i) => (
           <Card key={i} className={`border-l-4 ${s.color.split(' ')[0]}`}>
@@ -345,7 +355,7 @@ const DashboardPage = () => {
                   <td className="p-4">{student.course}</td>
                   <td className="p-4">
                    {(() => {
-                     const signedCount = offices.filter(o => student.office_clearances?.[o] === 'Cleared').length;
+                     const signedCount = offices.filter(o => getStudentOfficeStatus(student, o) === 'Cleared').length;
                      const total = offices.length;
                      const percentage = total === 0 ? 0 : Math.round((signedCount / total) * 100);
                      const colorClass = percentage === 100 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400' : percentage >= 50 ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-400' : 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-400';

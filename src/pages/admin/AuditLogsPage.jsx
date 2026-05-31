@@ -4,6 +4,7 @@ import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
 import * as XLSX from 'xlsx';
+import bcrypt from 'bcryptjs';
 
 const AuditLogsPage = () => {
   const { currentUser, signatories, showToast } = useContext(AppContext);
@@ -34,7 +35,7 @@ const AuditLogsPage = () => {
   const handleClearLogs = async () => {
     const sig = signatories.find(s => s.id === currentUser?.id);
     if (!sig) return showToast('Could not verify your account.', 'error');
-    if (clearKey.trim() !== (sig.secret_key || '').trim()) {
+    if (!sig.secret_key || !bcrypt.compareSync(clearKey.trim(), sig.secret_key)) {
       return showToast('Incorrect secret key. Logs were NOT cleared.', 'error');
     }
     

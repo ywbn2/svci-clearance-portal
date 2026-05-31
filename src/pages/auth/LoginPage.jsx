@@ -4,6 +4,7 @@ import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
 import { getAccountStatus } from '../../utils/helpers';
 import { supabase } from '../../supabaseClient';
+import bcrypt from 'bcryptjs';
 
 const LoginPage = () => {
   const { adminUsers, signatories, validators, students, setCurrentUser, currentUser, darkMode } = useContext(AppContext);
@@ -29,25 +30,25 @@ const LoginPage = () => {
     let roleType = '';
 
     // 1. Check Admin accounts
-    let { data: admin } = await supabase.from('admin_users').select('*').eq('email', email).eq('password', password).maybeSingle();
-    if (admin) { user = admin; roleType = 'Admin'; }
+    let { data: admin } = await supabase.from('admin_users').select('*').eq('email', email).maybeSingle();
+    if (admin && admin.password && bcrypt.compareSync(password, admin.password)) { user = admin; roleType = 'Admin'; }
 
     // 2. Check Validators
     if (!user) {
-      let { data: val } = await supabase.from('validators').select('*').eq('email', email).eq('password', password).maybeSingle();
-      if (val) { user = val; roleType = 'Validator'; }
+      let { data: val } = await supabase.from('validators').select('*').eq('email', email).maybeSingle();
+      if (val && val.password && bcrypt.compareSync(password, val.password)) { user = val; roleType = 'Validator'; }
     }
 
     // 3. Check Signatories
     if (!user) {
-      let { data: sig } = await supabase.from('signatories').select('*').eq('email', email).eq('password', password).maybeSingle();
-      if (sig) { user = sig; roleType = 'Signatory'; }
+      let { data: sig } = await supabase.from('signatories').select('*').eq('email', email).maybeSingle();
+      if (sig && sig.password && bcrypt.compareSync(password, sig.password)) { user = sig; roleType = 'Signatory'; }
     }
 
     // 4. Check Students
     if (!user) {
-      let { data: student } = await supabase.from('students').select('*').eq('id', email).eq('password', password).maybeSingle();
-      if (student) {
+      let { data: student } = await supabase.from('students').select('*').eq('id', email).maybeSingle();
+      if (student && student.password && bcrypt.compareSync(password, student.password)) {
         const acctStatus = getAccountStatus(student);
         if (acctStatus === 'Deactivated' || acctStatus === 'Expired') {
           setIsLoading(false);
@@ -59,7 +60,9 @@ const LoginPage = () => {
 
     if (user) {
       setIsLoading(false);
-      setCurrentUser({ ...user, roleType });
+      const userSession = { ...user, roleType };
+      localStorage.setItem('portal_session', JSON.stringify(userSession));
+      setCurrentUser(userSession);
       // Force page reload so AppContext fetches the privileged data arrays
       window.location.href = '/';
       return;

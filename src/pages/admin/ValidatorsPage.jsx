@@ -4,6 +4,7 @@ import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
 import { ModalPortal } from '../../components/Navigation';
 import { KeyIcon } from '../../icons';
+import bcrypt from 'bcryptjs';
 
 // Validator-specific roles
 const DEPT_SCOPED_ROLES = ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'];
@@ -34,21 +35,17 @@ const ValidatorsPage = () => {
     setShowPassword(false);
     if (user) {
       setEditingId(user.id);
-      // Normalize legacy 'Validator' role to 'Staff' so the select always has a valid match.
-      // Without this, old accounts with role='Validator' cause the select to snap visually to
-      // the first option but formData.role stays 'Validator', so onChange never fires when
-      // the user clicks a dept role — making the department picker never appear.
       const normalizedRole = DEPT_SCOPED_ROLES.includes(user.role)
         ? user.role
         : GLOBAL_ROLES.includes(user.role)
           ? user.role
-          : 'Staff'; // 'Validator' and any other legacy value → 'Staff'
+          : 'Staff';
       const autoOffice = getAutoOfficeForRole(normalizedRole);
       setFormData({
         email: user.email,
-        password: user.password || '',
+        password: '',
         office: autoOffice || user.office || '',
-        secret_key: user.secret_key || '',
+        secret_key: '',
         role: normalizedRole,
         dept_code: DEPT_SCOPED_ROLES.includes(normalizedRole) ? (user.dept_code || '') : ''
       });
@@ -72,8 +69,12 @@ const ValidatorsPage = () => {
 
   const handleSave = async () => {
     const { email, password, office, secret_key, dept_code, role } = formData;
-    if (!email || !password || !office || !secret_key) {
+    const isEdit = !!editingId;
+    if (!email || !office || (!isEdit && (!password || !secret_key))) {
       return showToast("Please fill out all required fields.", "error");
+    }
+    if (password && password.length < 8) {
+      return showToast("Password must be at least 8 characters.", "error");
     }
     if (DEPT_SCOPED_ROLES.includes(role) && !dept_code) {
       return showToast(`A ${role} must be assigned to a department.`, "error");
@@ -88,17 +89,14 @@ const ValidatorsPage = () => {
       return showToast(`The email '${email}' is already registered in the system!`, "error");
     }
 
-    // ── Enforce 1-per-dept-per-role uniqueness across BOTH validators and signatories ──
+    // ── Enforce 1-per-dept-per-role uniqueness for validators ──
     if (DEPT_SCOPED_ROLES.includes(role) && dept_code) {
       const slotTakenByValidator = validators.some(v =>
         v.id !== editingId && v.role === role && v.dept_code === dept_code
       );
-      const slotTakenBySignatory = signatories.some(s =>
-        s.role === role && s.dept_code === dept_code
-      );
-      if (slotTakenByValidator || slotTakenBySignatory) {
+      if (slotTakenByValidator) {
         return showToast(
-          `The ${role} slot for the ${dept_code} department is already assigned! Each department can only have one ${role}.`,
+          `The ${role} slot for the ${dept_code} department is already assigned to a validator! Each department can only have one validator with the ${role} role.`,
           "error"
         );
       }
@@ -106,14 +104,29 @@ const ValidatorsPage = () => {
 
     const rollback = [...validators];
 
-    // Clear dept_code for global roles
     const finalDeptCode = DEPT_SCOPED_ROLES.includes(role) ? dept_code : null;
     const finalOffice = getAutoOfficeForRole(role) || office;
     
-    const payload = { ...formData, dept_code: finalDeptCode, office: finalOffice, name: `Validator - ${finalOffice}` };
+    const payload = { 
+      email: formData.email, 
+      office: finalOffice, 
+      role: formData.role, 
+      dept_code: finalDeptCode, 
+      name: `Validator - ${finalOffice}` 
+    };
+    if (formData.password) payload.password = bcrypt.hashSync(formData.password, 10);
+    if (formData.secret_key) payload.secret_key = bcrypt.hashSync(formData.secret_key, 10);
 
     if (editingId) {
-      setValidators(validators.map(u => u.id === editingId ? { ...u, ...payload } : u));
+      setValidators(validators.map(u => {
+        if (u.id === editingId) {
+          const next = { ...u, ...payload };
+          if (!payload.password) next.password = u.password;
+          if (!payload.secret_key) next.secret_key = u.secret_key;
+          return next;
+        }
+        return u;
+      }));
       const { error } = await supabase.from('validators').update(payload).eq('id', editingId);
       if (error) { setValidators(rollback); return showToast(`Failed: ${error.message}`, "error"); }
       setShowModal(false);
@@ -234,7 +247,7 @@ const ValidatorsPage = () => {
                             </span>
                           </div>
                         </td>
-                        <td className="p-4 font-mono text-xs text-slate-500">{user.secret_key || '—'}</td>
+                        <td className="p-4 font-mono text-xs text-slate-500">{user.secret_key ? '••••••••' : '—'}</td>
                         <td className="p-4 text-center space-x-3">
                           <button onClick={() => handleOpenModal(user)} className="text-[#092B9C] dark:text-blue-400 font-bold hover:underline">Edit</button>
                           <button onClick={() => handleDelete(user.id)} className="text-rose-500 font-bold hover:underline">Delete</button>

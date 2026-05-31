@@ -17,6 +17,11 @@ const StudentDashboardPage = () => {
   const student = students.find(s => s.id === currentUser?.id) || currentUser;
   const clearances = student?.office_clearances || {};
 
+  const checkCleared = (o) => {
+    if (clearances[o] === 'Cleared') return true;
+    return Object.keys(clearances).some(k => k.endsWith(` ${o}`) && clearances[k] === 'Cleared');
+  };
+
   // Locked office detail modal
   const [lockedModal, setLockedModal] = useState(null); // { office: string, blockedBy: string[] }
 
@@ -55,7 +60,7 @@ const StudentDashboardPage = () => {
     ].filter(o => !offices.includes(o));
 
     const effective = [...offices, ...scopedOffices];
-    const signed = effective.filter(o => clearances[o] === 'Cleared').length;
+    const signed = effective.filter(o => checkCleared(o)).length;
     const allClear = signed === effective.length && effective.length > 0;
 
     const getCategory = (o) => officeCategories[o] || (scopedOffices.includes(o) ? 'School Clearance' : 'School Clearance');
@@ -88,14 +93,14 @@ const StudentDashboardPage = () => {
   };
 
   const renderOfficeCard = (office) => {
-    const cleared = clearances[office] === 'Cleared';
+    const cleared = checkCleared(office);
 
     // ── Dependency lock check ──
     const locked = !cleared && isOfficeLocked(office, clearances);
     const allDependencies = locked
       ? getOfficeDependencyList(office).map(dep => ({
           name: dep,
-          cleared: clearances[dep] === 'Cleared'
+          cleared: checkCleared(dep)
         }))
       : [];
     const pendingCount = locked ? allDependencies.filter(d => !d.cleared).length : 0;

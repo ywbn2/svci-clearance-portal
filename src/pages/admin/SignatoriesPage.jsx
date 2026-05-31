@@ -6,6 +6,7 @@ import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
 import { Modal, ModalPortal } from '../../components/Navigation';
 import { getScopedOfficeName } from '../../utils/helpers';
+import bcrypt from 'bcryptjs';
 
 const SignatoriesPage = () => {
   const { offices, setOffices, officeCategories, setOfficeCategories, signatories, setSignatories, departments, students, setStudents, requirements, setRequirements, showToast, showConfirm, logAction, currentUser, adminUsers, validators } = useContext(AppContext);
@@ -231,7 +232,7 @@ const SignatoriesPage = () => {
       setEditingSigId(sig.id);
       // Always enforce the correct office for dept-scoped roles
       const resolvedOffice = getCorrectOfficeForRole(sig.role, sig.office || '');
-      setSigFormData({ email: sig.email, password: sig.password || '', office: resolvedOffice, secret_key: sig.secret_key || '', role: sig.role || 'Staff', dept_code: sig.dept_code || '' });
+      setSigFormData({ email: sig.email, password: '', office: resolvedOffice, secret_key: '', role: sig.role || 'Staff', dept_code: sig.dept_code || '' });
     } else {
       setEditingSigId(null);
       let defaultOffice = '';
@@ -254,8 +255,12 @@ const SignatoriesPage = () => {
     const isDeptRole = ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(sigFormData.role);
     const isDeptSpecific = ['Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(sigFormData.role);
     const needsDept = isDeptRole;
+    const isEdit = !!editingSigId;
 
-    if (sigFormData.email && sigFormData.password && resolvedOffice && sigFormData.secret_key) {
+    if (sigFormData.email && resolvedOffice && (isEdit || (sigFormData.password && sigFormData.secret_key))) {
+      if (sigFormData.password && sigFormData.password.length < 8) {
+        return showToast('Password must be at least 8 characters.', 'error');
+      }
       if (needsDept && !sigFormData.dept_code) {
         return showToast(
           sigFormData.role === 'Dept. Dean'
@@ -275,56 +280,72 @@ const SignatoriesPage = () => {
         return showToast(`The email '${sigFormData.email}' is already registered in the system!`, 'error');
       }
 
-      // For Dept. Dean: multiple Deans allowed ONLY if they belong to different departments
-      // For other dept roles: same role + same dept_code is a duplicate
-      // For global roles: same office is a duplicate
-      // ─── Cross-table uniqueness: also check validators for the same dept+role slot ───
-      const isSlotTakenByValidator = isDeptRole && validators.some(v => {
-        if (v.id === editingSigId) return false;
-        if (sigFormData.role === 'Dept. Dean') return v.role === 'Dept. Dean' && v.dept_code === sigFormData.dept_code;
-        if (isDeptSpecific) return v.office === resolvedOffice && v.dept_code === sigFormData.dept_code;
-        return false;
-      });
+      // ─── Slot-uniqueness checks: only run for NEW accounts ───
+      // When editing, the signatory already legitimately owns their slot,
+      // so we must skip these checks to allow password/key/email edits.
+      if (!isEdit) {
+        const isSlotTakenByValidator = isDeptRole && validators.some(v => {
+          if (sigFormData.role === 'Dept. Dean') return v.role === 'Dept. Dean' && v.dept_code === sigFormData.dept_code;
+          if (isDeptSpecific) return v.office === resolvedOffice && v.dept_code === sigFormData.dept_code;
+          return false;
+        });
 
-      const isOfficeTaken = isSlotTakenByValidator || signatories.some(s => {
-        if (s.id === editingSigId) return false;
-        if (sigFormData.role === 'Validator') {
-          return s.office === resolvedOffice && s.role === 'Validator';
-        }
-        if (s.role === 'Validator') return false; // Ignore validators when checking non-validator slots
+        const isOfficeTaken = isSlotTakenByValidator || signatories.some(s => {
+          if (s.id === editingSigId) return false;
+          if (sigFormData.role === 'Validator') {
+            return s.office === resolvedOffice && s.role === 'Validator';
+          }
+          if (s.role === 'Validator') return false;
 
-        if (sigFormData.role === 'Dept. Dean') {
-          // A dept can only have ONE Dean
-          return s.role === 'Dept. Dean' && s.dept_code === sigFormData.dept_code;
+          if (sigFormData.role === 'Dept. Dean') {
+            return s.role === 'Dept. Dean' && s.dept_code === sigFormData.dept_code;
+          }
+          if (isDeptSpecific) {
+            return s.office === resolvedOffice && s.dept_code === sigFormData.dept_code;
+          }
+          return s.office === resolvedOffice;
+        });
+        if (isOfficeTaken) {
+          return showToast(
+            sigFormData.role === 'Dept. Dean'
+              ? `The ${sigFormData.dept_code} department already has a Dean assigned!`
+              : isDeptSpecific
+              ? `There is already a ${sigFormData.role} assigned to ${sigFormData.dept_code}!`
+              : `The '${resolvedOffice}' office already has an assigned ${sigFormData.role === 'Validator' ? 'Validator' : 'signatory'}!`,
+            'error'
+          );
         }
-        if (isDeptSpecific) {
-          return s.office === resolvedOffice && s.dept_code === sigFormData.dept_code;
-        }
-        return s.office === resolvedOffice;
-      });
-      if (isOfficeTaken) {
-        return showToast(
-          sigFormData.role === 'Dept. Dean'
-            ? `The ${sigFormData.dept_code} department already has a Dean assigned!`
-            : isDeptSpecific
-            ? `There is already a ${sigFormData.role} assigned to ${sigFormData.dept_code}!`
-            : `The '${resolvedOffice}' office already has an assigned ${sigFormData.role === 'Validator' ? 'Validator' : 'signatory'}!`,
-          'error'
-        );
       }
 
-      const dataToSave = { ...sigFormData, office: resolvedOffice, dept_code: needsDept ? sigFormData.dept_code : null };
+      const dataToSave = { 
+        email: sigFormData.email, 
+        role: sigFormData.role, 
+        office: resolvedOffice, 
+        dept_code: needsDept ? sigFormData.dept_code : null 
+      };
+      if (sigFormData.password) dataToSave.password = bcrypt.hashSync(sigFormData.password, 10);
+      if (sigFormData.secret_key) dataToSave.secret_key = bcrypt.hashSync(sigFormData.secret_key, 10);
+
       setShowSigModal(false);
 
       if (editingSigId) {
         const rollback = [...signatories];
-        setSignatories(signatories.map(s => s.id === editingSigId ? { ...s, ...dataToSave } : s));
+        setSignatories(signatories.map(s => {
+          if (s.id === editingSigId) {
+            const next = { ...s, ...dataToSave };
+            if (!dataToSave.password) next.password = s.password;
+            if (!dataToSave.secret_key) next.secret_key = s.secret_key;
+            return next;
+          }
+          return s;
+        }));
         const { error } = await supabase.from('signatories').update(dataToSave).eq('id', editingSigId);
         if (error) {
           setSignatories(rollback);
           return showToast(`Failed to update DB: ${error.message}`, 'error');
         }
-      showToast(`${dataToSave.role === 'Validator' ? 'Validator' : 'Signatory'} profile updated!`); logAction(currentUser, 'Edited Signatory', `Updated ${dataToSave.role === 'Validator' ? 'Validator' : 'signatory'}: ${sigFormData.email}`);
+        showToast(`${dataToSave.role === 'Validator' ? 'Validator' : 'Signatory'} profile updated!`); 
+        logAction(currentUser, 'Edited Signatory', `Updated ${dataToSave.role === 'Validator' ? 'Validator' : 'signatory'}: ${sigFormData.email}`);
       } else {
         const newId = crypto.randomUUID();
         const newSig = { id: newId, ...dataToSave };
@@ -335,10 +356,11 @@ const SignatoriesPage = () => {
           setSignatories(rollback);
           return showToast(`Failed to insert into DB: ${error.message}`, 'error');
         }
-      showToast(`New ${dataToSave.role === 'Validator' ? 'Validator' : 'signatory'} account created!`); logAction(currentUser, 'Added Signatory', `Created ${dataToSave.role === 'Validator' ? 'Validator' : 'signatory'} account: ${sigFormData.email}`);
+        showToast(`New ${dataToSave.role === 'Validator' ? 'Validator' : 'signatory'} account created!`); 
+        logAction(currentUser, 'Added Signatory', `Created ${dataToSave.role === 'Validator' ? 'Validator' : 'signatory'} account: ${sigFormData.email}`);
       }
     } else {
-      showToast("Please fill out all required fields including the Secret Key.", "error");
+      showToast("Please fill out all required fields.", "error");
     }
   };
   const handleDeleteSignatory = async (id) => {
@@ -591,7 +613,7 @@ const SignatoriesPage = () => {
                             </span>
                           </div>
                         </td>
-                        <td className="p-4 font-mono text-xs text-slate-500">{sig.secret_key || '—'}</td>
+                        <td className="p-4 font-mono text-xs text-slate-500">{sig.secret_key ? '••••••••' : '—'}</td>
                         <td className="p-4 text-center space-x-3">
                           <button onClick={() => handleOpenSigModal(sig)} className="text-[#092B9C] dark:text-blue-400 font-bold hover:underline">Edit</button>
                           <button onClick={() => handleDeleteSignatory(sig.id)} className="text-rose-500 font-bold hover:underline">Remove</button>

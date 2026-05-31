@@ -3,6 +3,7 @@ import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
 import { ModalPortal } from '../../components/Navigation';
+import bcrypt from 'bcryptjs';
 
 const AdminPage = () => {
   const { adminUsers, setAdminUsers, signatories, validators, students, showToast, showConfirm, currentUser, setCurrentUser } = useContext(AppContext);
@@ -15,7 +16,7 @@ const AdminPage = () => {
   const handleOpenModal = (user = null, defaultRole = 'Admin') => {
     if (user) {
       setEditingId(user.id);
-      setFormData({ name: user.name, email: user.email, password: user.password || '', role: user.role });
+      setFormData({ name: user.name, email: user.email, password: '', role: user.role });
     } else {
       setEditingId(null);
       setFormData({ name: '', email: '', password: '', role: defaultRole });
@@ -24,9 +25,13 @@ const AdminPage = () => {
   };
 
   const handleSave = async () => {
-    if (formData.name && formData.email && formData.password && formData.role) {
+    const isEdit = !!editingId;
+    if (formData.name && formData.email && (isEdit || formData.password) && formData.role) {
       if (editingId === currentUser?.id && currentUser?.role !== 'Super Admin' && formData.role === 'Super Admin') {
         return showToast("Only a Super Admin can grant Super Admin privileges.", "error");
+      }
+      if (formData.password && formData.password.length < 8) {
+        return showToast("Password must be at least 8 characters.", "error");
       }
 
       const emailToCheck = formData.email.toLowerCase();
@@ -42,15 +47,37 @@ const AdminPage = () => {
       setShowModal(false);
       const rollback = [...adminUsers];
 
+      const payload = {
+        name: formData.name,
+        email: formData.email,
+        role: formData.role
+      };
+      if (formData.password) {
+        payload.password = bcrypt.hashSync(formData.password, 10);
+      }
+
       if (editingId) {
-        setAdminUsers(adminUsers.map(u => u.id === editingId ? { ...u, ...formData } : u));
-        if (editingId === currentUser?.id) setCurrentUser(prev => ({ ...prev, ...formData }));
-        const { error } = await supabase.from('admin_users').update(formData).eq('id', editingId);
+        setAdminUsers(adminUsers.map(u => {
+          if (u.id === editingId) {
+            const next = { ...u, ...payload };
+            if (!payload.password) next.password = u.password;
+            return next;
+          }
+          return u;
+        }));
+        if (editingId === currentUser?.id) {
+          setCurrentUser(prev => {
+            const next = { ...prev, ...payload };
+            if (!payload.password) next.password = prev.password;
+            return next;
+          });
+        }
+        const { error } = await supabase.from('admin_users').update(payload).eq('id', editingId);
         if (error) { setAdminUsers(rollback); return showToast(`Failed: ${error.message}`, "error"); }
         showToast("Admin access settings updated.");
       } else {
         const newId = `ADM-${crypto.randomUUID().split('-')[0].toUpperCase()}`;
-        const newAdmin = { id: newId, ...formData };
+        const newAdmin = { id: newId, ...payload };
         setAdminUsers([...adminUsers, newAdmin]);
         const { error } = await supabase.from('admin_users').insert([newAdmin]);
         if (error) { setAdminUsers(rollback); return showToast(`Failed: ${error.message}`, "error"); }

@@ -5,6 +5,7 @@ import { DashboardIcon, StudentsIcon, PenIcon, ShieldIcon, BookIcon, BuildingIco
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
 import { getAccountStatus, getRemainingDays } from '../../utils/helpers';
+import bcrypt from 'bcryptjs';
 
 const StudentProfilePage = () => {
   const { currentUser, setCurrentUser, students, departments, showToast } = useContext(AppContext);
@@ -15,11 +16,19 @@ const StudentProfilePage = () => {
   const [showPwSection, setShowPwSection] = useState(false);
   const [changingPw, setChangingPw] = useState(false);
 
+  const [keyForm, setKeyForm] = useState({ currentPassword: '', newKey: '' });
+  const [showKeySection, setShowKeySection] = useState(false);
+  const [changingKey, setChangingKey] = useState(false);
+
+  const isSignatory = currentUser?.roleType === 'Signatory';
+  const isValidator = currentUser?.roleType === 'Validator';
+  const hasSecretKey = isSignatory || isValidator;
+
   const handleChangePassword = async () => {
     if (!pwForm.current || !pwForm.newPw || !pwForm.confirm) return showToast('Please fill all password fields.', 'error');
     if (pwForm.newPw !== pwForm.confirm) return showToast('New passwords do not match.', 'error');
-    if (pwForm.newPw.length < 6) return showToast('Password must be at least 6 characters.', 'error');
-    if (pwForm.current !== (student?.password || '')) return showToast('Current password is incorrect.', 'error');
+    if (pwForm.newPw.length < 8) return showToast('Password must be at least 8 characters.', 'error');
+    if (!bcrypt.compareSync(pwForm.current, student?.password || '')) return showToast('Current password is incorrect.', 'error');
     setChangingPw(true);
     
     const table = currentUser?.roleType === 'Student' ? 'students' 
@@ -27,13 +36,31 @@ const StudentProfilePage = () => {
                 : currentUser?.roleType === 'Validator' ? 'validators'
                 : 'admin_users';
 
-    const { error } = await supabase.from(table).update({ password: pwForm.newPw }).eq('id', student.id);
+    const hashedPassword = bcrypt.hashSync(pwForm.newPw, 10);
+    const { error } = await supabase.from(table).update({ password: hashedPassword }).eq('id', student.id);
     setChangingPw(false);
     if (error) return showToast('Failed to update password: ' + error.message, 'error');
-    setCurrentUser({ ...currentUser, password: pwForm.newPw });
+    setCurrentUser({ ...currentUser, password: hashedPassword });
     showToast('Password changed successfully!');
     setPwForm({ current: '', newPw: '', confirm: '' });
     setShowPwSection(false);
+  };
+
+  const handleChangeSecretKey = async () => {
+    if (!keyForm.currentPassword || !keyForm.newKey) return showToast('Please fill all secret key fields.', 'error');
+    if (!bcrypt.compareSync(keyForm.currentPassword, student?.password || '')) return showToast('Current password is incorrect.', 'error');
+    setChangingKey(true);
+
+    const table = isSignatory ? 'signatories' : 'validators';
+    const hashedKey = bcrypt.hashSync(keyForm.newKey, 10);
+    
+    const { error } = await supabase.from(table).update({ secret_key: hashedKey }).eq('id', student.id);
+    setChangingKey(false);
+    if (error) return showToast('Failed to update secret key: ' + error.message, 'error');
+    setCurrentUser({ ...currentUser, secret_key: hashedKey });
+    showToast('Secret key changed successfully!');
+    setKeyForm({ currentPassword: '', newKey: '' });
+    setShowKeySection(false);
   };
 
   let fields = [];
@@ -135,7 +162,7 @@ const StudentProfilePage = () => {
         {showPwSection && (
           <div className="mt-6 space-y-3 animate-fade-in">
             <input type="password" placeholder="Current password" value={pwForm.current} onChange={e => setPwForm({...pwForm, current: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
-            <input type="password" placeholder="New password (min 6 characters)" value={pwForm.newPw} onChange={e => setPwForm({...pwForm, newPw: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
+            <input type="password" placeholder="New password (min 8 characters)" value={pwForm.newPw} onChange={e => setPwForm({...pwForm, newPw: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
             <input type="password" placeholder="Confirm new password" value={pwForm.confirm} onChange={e => setPwForm({...pwForm, confirm: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
             <button onClick={handleChangePassword} disabled={changingPw} className="w-full py-3 bg-[#092B9C] text-white font-bold rounded-xl hover:bg-blue-800 transition disabled:opacity-60">
               {changingPw ? 'Saving...' : 'Save New Password'}
@@ -143,6 +170,33 @@ const StudentProfilePage = () => {
           </div>
         )}
       </Card>
+
+      {/* Change Secret Key */}
+      {hasSecretKey && (
+        <Card>
+          <div className="flex justify-between items-center">
+            <div>
+              <h3 className="font-black text-lg text-slate-800 dark:text-white flex items-center gap-2">
+                <ShieldIcon className="w-5 h-5 text-slate-500"/> Change Secret Key
+              </h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400">Update the secret key used for student clearance approvals</p>
+            </div>
+            <button onClick={() => setShowKeySection(v => !v)} className="px-4 py-2 bg-[#092B9C] text-white font-bold rounded-xl text-sm hover:bg-blue-800 transition">
+              {showKeySection ? 'Cancel' : 'Change'}
+            </button>
+          </div>
+
+          {showKeySection && (
+            <div className="mt-6 space-y-3 animate-fade-in">
+              <input type="password" placeholder="Current password" value={keyForm.currentPassword} onChange={e => setKeyForm({...keyForm, currentPassword: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
+              <input type="text" placeholder="New secret key (e.g. SIGN-2024-DEPT)" value={keyForm.newKey} onChange={e => setKeyForm({...keyForm, newKey: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C] font-mono tracking-wider" />
+              <button onClick={handleChangeSecretKey} disabled={changingKey} className="w-full py-3 bg-[#092B9C] text-white font-bold rounded-xl hover:bg-blue-800 transition disabled:opacity-60">
+                {changingKey ? 'Saving...' : 'Save New Secret Key'}
+              </button>
+            </div>
+          )}
+        </Card>
+      )}
     </div>
   );
 };

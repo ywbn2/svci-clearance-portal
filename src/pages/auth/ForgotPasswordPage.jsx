@@ -4,6 +4,7 @@ import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
 import emailjs from '@emailjs/browser';
+import bcrypt from 'bcryptjs';
 
 const ForgotPasswordPage = () => {
   const { darkMode, students, adminUsers, signatories, validators, currentUser, showToast } = useContext(AppContext);
@@ -83,11 +84,12 @@ const ForgotPasswordPage = () => {
 
   const handleResetPassword = async (e) => {
     e.preventDefault();
-    if (newPassword.length < 6) return setError("Password must be at least 6 characters.");
+    if (newPassword.length < 8) return setError("Password must be at least 8 characters.");
     setIsLoading(true);
     setError('');
 
-    const { error: dbError } = await supabase.from(matchedUserParams.table).update({ password: newPassword }).eq('id', matchedUserParams.id);
+    const hashedPassword = bcrypt.hashSync(newPassword, 10);
+    const { error: dbError } = await supabase.from(matchedUserParams.table).update({ password: hashedPassword }).eq('id', matchedUserParams.id);
     
     setIsLoading(false);
     if (dbError) setError("Failed to reset password.");

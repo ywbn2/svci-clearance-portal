@@ -564,7 +564,12 @@ export const AppProvider = ({ children }) => {
     const deps = officeDependencies[office];
     if (!Array.isArray(deps) || deps.length === 0) return false;
     // Office is locked if ANY of its dependencies are not cleared
-    return deps.some(dep => clearances[dep] !== 'Cleared');
+    // We check both the exact key and any department-scoped key ending in " dep"
+    return deps.some(dep => {
+      const isCleared = clearances[dep] === 'Cleared' || 
+                        Object.keys(clearances || {}).some(k => k.endsWith(` ${dep}`) && clearances[k] === 'Cleared');
+      return !isCleared;
+    });
   };
 
   // Helper: Get list of offices that must be signed before a given office

@@ -37,25 +37,31 @@ const ValidatorStudentsPage = () => {
   const liveValidatorRecord = validators?.find(v => v.id === currentUser?.id);
   const office = liveValidatorRecord?.office || rawSessionOffice;   // canonical DB name — used for RPC calls
   const legacyOffice = normalizeOfficeName(rawSessionOffice);        // old "Dept. X" form — for reading old approval records
-  // Dept-scoped for: signatory dept roles, OR any validator role that has a dept_code assigned
-  const DEPT_SCOPED_ROLES = ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'];
-  
-  const actualDeptCode = currentUser?.dept_code || '';
-  
-  const isDeptSpecific = (DEPT_SCOPED_ROLES.includes(currentUser?.role) && !!actualDeptCode);
-  const userDeptCode = (actualDeptCode || '').trim().toLowerCase();
+
+  // Dept-scoping: a validator is dept-scoped if and only if they have a dept_code assigned.
+  // We do NOT rely on role names to determine dept-scoping — dept_code is the authoritative field.
+  const actualDeptCode = (currentUser?.dept_code || '').trim();
+  const isDeptSpecific = !!actualDeptCode;
+  const userDeptCode = actualDeptCode.toLowerCase(); // lowercase for case-insensitive comparison
+
+  // Keep these for optional fallback matching (when departments table is populated)
   const targetDept = departments.find(d => (d.code || '').toLowerCase() === userDeptCode);
   const userDeptName = (targetDept?.name || '').trim().toLowerCase();
   const assignedCourses = targetDept?.assignedCourses || [];
 
-  const visibleStudents = isDeptSpecific && userDeptCode
+  // Filter students visible to this validator.
+  // Primary match: s.dept stores the department CODE (e.g. "CSD") — compare directly with userDeptCode.
+  // s.department is ignored: it contains the string "undefined" due to a legacy data bug.
+  const visibleStudents = isDeptSpecific
     ? students.filter(s => {
-        const sDeptCode = (s.department || '').trim().toLowerCase();
-        const sDeptName = (s.dept || '').trim().toLowerCase();
-        const matchesCode = sDeptCode === userDeptCode;
-        const matchesName = sDeptName !== '' && sDeptName === userDeptName;
-        const matchesCourse = assignedCourses.includes(s.course);
-        return matchesCode || matchesName || matchesCourse;
+        const studentDept = (s.dept || '').trim().toLowerCase();
+        // Primary: direct dept code match
+        if (studentDept === userDeptCode) return true;
+        // Fallback: full dept name match (only useful when departments table is populated)
+        if (userDeptName && studentDept === userDeptName) return true;
+        // Fallback: assigned courses match (only useful when department_courses table is populated)
+        if (assignedCourses.length > 0 && assignedCourses.includes(s.course)) return true;
+        return false;
       })
     : students;
 

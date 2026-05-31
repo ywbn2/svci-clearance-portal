@@ -26,35 +26,48 @@ const SignatoryStudentsPage = () => {
     else setFn([...currentArr, val]);
   };
 
-  // Dept-scoped roles (Dean, Treasurer, Governor, Adviser) only see their own dept students
-  const isDeptSpecific = ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(currentUser?.role);
-  const userDeptCode = (currentUser?.dept_code || '').trim().toLowerCase();
+  // Dept-scoping: a signatory is dept-scoped if and only if they have a dept_code assigned.
+  // We do NOT rely on role names to determine dept-scoping — dept_code is the authoritative field.
+  const actualDeptCode = (currentUser?.dept_code || '').trim();
+  const isDeptSpecific = !!actualDeptCode;
+  const userDeptCode = actualDeptCode.toLowerCase(); // lowercase for case-insensitive comparison
+
+  // Keep these for optional fallback matching (when departments table is populated)
   const targetDept = departments.find(d => (d.code || '').toLowerCase() === userDeptCode);
   const userDeptName = (targetDept?.name || '').trim().toLowerCase();
   const assignedCourses = targetDept?.assignedCourses || [];
 
-  const visibleStudents = isDeptSpecific && userDeptCode
+  // Filter students visible to this signatory.
+  // Primary match: s.dept stores the department CODE (e.g. "CSD") — compare directly with userDeptCode.
+  // s.department is ignored: it contains the string "undefined" due to a legacy data bug.
+  const visibleStudents = isDeptSpecific
     ? students.filter(s => {
-        const sDeptCode = (s.department || '').trim().toLowerCase();
-        const sDeptName = (s.dept || '').trim().toLowerCase();
-        const matchesCode = sDeptCode === userDeptCode;
-        const matchesName = sDeptName !== '' && sDeptName === userDeptName;
-        const matchesCourse = assignedCourses.includes(s.course);
-        return matchesCode || matchesName || matchesCourse;
+        const studentDept = (s.dept || '').trim().toLowerCase();
+        // Primary: direct dept code match
+        if (studentDept === userDeptCode) return true;
+        // Fallback: full dept name match (only useful when departments table is populated)
+        if (userDeptName && studentDept === userDeptName) return true;
+        // Fallback: assigned courses match (only useful when department_courses table is populated)
+        if (assignedCourses.length > 0 && assignedCourses.includes(s.course)) return true;
+        return false;
       })
     : students;
 
-  // The office key in office_clearances — Deans use "Dean's Office" as the raw key
-  // but the scoped display name might be "ACS Dean's Office". Try both.
+  // The key the RPC actually writes to in office_clearances.
+  // For dept-scoped signatories (have dept_code), the RPC uses "DEPTCODE OfficeName" (e.g. "CSD Department Dean").
+  // For global signatories (no dept_code), it uses just "OfficeName".
+  const effectiveOfficeKey = actualDeptCode
+    ? `${actualDeptCode} ${currentUser?.office || ''}`
+    : (currentUser?.office || '');
+
+  // Get the clearance status for a student for THIS signatory's office.
+  // Always checks effectiveOfficeKey first (the key the RPC actually writes);
+  // falls back to the raw office name for backward compat with older records.
   const getCurrentClearanceStatus = (s) => {
+    const clears = s.office_clearances || {};
+    if (clears[effectiveOfficeKey] !== undefined) return clears[effectiveOfficeKey];
     const rawKey = currentUser?.office;
-    if (!rawKey) return 'Pending';
-    if (s.office_clearances?.[rawKey]) return s.office_clearances[rawKey];
-    // Fallback: try scoped key e.g. "ACS Dean's Office"
-    if (currentUser?.dept_code) {
-      const scopedKey = `${currentUser.dept_code} ${rawKey}`;
-      if (s.office_clearances?.[scopedKey]) return s.office_clearances[scopedKey];
-    }
+    if (rawKey && clears[rawKey] !== undefined) return clears[rawKey];
     return 'Pending';
   };
 
@@ -181,7 +194,7 @@ const SignatoryStudentsPage = () => {
         : ['ID', 'Full Name', 'Course', 'Department', 'Year Level', `${office} Signatory Status`];
 
       const rows = filtered.map(s => {
-        const isSigned = s.office_clearances?.[office] === 'Cleared';
+        const isSigned = getCurrentClearanceStatus(s) === 'Cleared';
         const row = [
           s.id || '—',
           s.name || `${s.firstname || ''} ${s.lastname || ''}`.trim() || '—',
@@ -258,7 +271,7 @@ const SignatoryStudentsPage = () => {
       } else if (data.success) {
         setStudents(prev => prev.map(s => {
           if (!selectedStudents.includes(s.id)) return s;
-          return { ...s, office_clearances: { ...(s.office_clearances || {}), [office]: actionType } };
+          return { ...s, office_clearances: { ...(s.office_clearances || {}), [data.key || effectiveOfficeKey]: actionType } };
         }));
         
         showToast(data.message);
@@ -287,7 +300,7 @@ const SignatoryStudentsPage = () => {
     if (!enteredKey) return;
     if (!await showConfirm(`Approve clearance for ALL ${filtered.length} displayed students at ${office}? This cannot be undone easily.`)) return;
 
-    const toUpdateIds = filtered.filter(s => (s.office_clearances?.[office] || 'Pending') !== 'Cleared').map(s => s.id);
+    const toUpdateIds = filtered.filter(s => getCurrentClearanceStatus(s) !== 'Cleared').map(s => s.id);
     if (toUpdateIds.length === 0) return showToast('All displayed students are already approved!', 'error');
 
     const { data, error } = await supabase.rpc('verify_and_bulk_sign_clearance', {
@@ -303,7 +316,7 @@ const SignatoryStudentsPage = () => {
     } else if (data.success) {
       setStudents(prev => prev.map(s => {
         if (!toUpdateIds.includes(s.id)) return s;
-        return { ...s, office_clearances: { ...(s.office_clearances || {}), [office]: 'Cleared' } };
+        return { ...s, office_clearances: { ...(s.office_clearances || {}), [data.key || effectiveOfficeKey]: 'Cleared' } };
       }));
       showToast(`✅ Approved clearance for ${toUpdateIds.length} students!`);
       if (logAction) logAction(currentUser, 'Bulk Approved All', `Office: ${office} | Approved ${toUpdateIds.length} students`);
@@ -319,7 +332,7 @@ const SignatoryStudentsPage = () => {
     if (!await showConfirm(`Remove clearance approval for ALL ${filtered.length} displayed students at ${currentUser?.office}? This is a major action.`, 'Confirm Revoke All', true)) return;
 
     const office = currentUser?.office;
-    const toUpdateIds = filtered.filter(s => (s.office_clearances?.[office] || 'Pending') === 'Cleared').map(s => s.id);
+    const toUpdateIds = filtered.filter(s => getCurrentClearanceStatus(s) === 'Cleared').map(s => s.id);
     if (toUpdateIds.length === 0) return showToast('No approved students in the current view to revoke.', 'error');
 
     const { data, error } = await supabase.rpc('verify_and_bulk_sign_clearance', {
@@ -335,7 +348,7 @@ const SignatoryStudentsPage = () => {
     } else if (data.success) {
       setStudents(prev => prev.map(s => {
         if (!toUpdateIds.includes(s.id)) return s;
-        return { ...s, office_clearances: { ...(s.office_clearances || {}), [office]: 'Pending' } };
+        return { ...s, office_clearances: { ...(s.office_clearances || {}), [data.key || effectiveOfficeKey]: 'Pending' } };
       }));
       showToast(`Revoked clearance for ${toUpdateIds.length} students.`, 'error');
       if (logAction) logAction(currentUser, 'Bulk Revoked All', `Office: ${office} | Revoked ${toUpdateIds.length} students`);
@@ -348,7 +361,7 @@ const SignatoryStudentsPage = () => {
   const toggleClearance = async (student) => {
     const office = currentUser?.office;
 
-    const currentStatus = student.office_clearances?.[office] || 'Pending';
+    const currentStatus = getCurrentClearanceStatus(student);
     const newStatus = currentStatus === 'Pending' ? 'Cleared' : 'Pending';
 
     // If approving (going Pending → Cleared), check validator has approved first
@@ -370,7 +383,9 @@ const SignatoryStudentsPage = () => {
     if (error) {
       showToast(error.message, 'error');
     } else if (data.success) {
-      setStudents(prev => prev.map(s => s.id === student.id ? { ...s, office_clearances: { ...(s.office_clearances || {}), [office]: newStatus } } : s));
+      // Use data.key from RPC (the exact key it wrote) for accurate local state update
+      const savedKey = data.key || effectiveOfficeKey;
+      setStudents(prev => prev.map(s => s.id === student.id ? { ...s, office_clearances: { ...(s.office_clearances || {}), [savedKey]: newStatus } } : s));
       showToast(`${student.name} — ${office}: ${newStatus}!`);
       const actionLabel = newStatus === 'Cleared' ? 'Approved Clearance' : 'Revoked Clearance';
       if (logAction) logAction(currentUser, actionLabel, `Student: ${student.name} (${student.id}) — Office: ${office} → ${newStatus}`);

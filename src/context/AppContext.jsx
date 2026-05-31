@@ -32,11 +32,27 @@ export const normalizeEligibleList = (rows) =>
 // eslint-disable-next-line react-refresh/only-export-components
 export const AppContext = createContext();
 
+// Above ModalPortal (9999) and page modals (up to 99999)
+const TOAST_Z_INDEX = 100000;
+
 // ── Internal Modal (kept here to avoid circular import with Navigation.jsx) ──
 const ModalPortal = ({ children, isDark = false }) => {
   if (typeof document === 'undefined') return null;
   return ReactDOM.createPortal(
     <div className={isDark ? 'dark' : ''} style={{ position: 'fixed', inset: 0, zIndex: 9999 }}>{children}</div>,
+    document.body
+  );
+};
+
+const ToastPortal = ({ children, isDark = false }) => {
+  if (typeof document === 'undefined') return null;
+  return ReactDOM.createPortal(
+    <div
+      className={isDark ? 'dark' : ''}
+      style={{ position: 'fixed', inset: 0, zIndex: TOAST_Z_INDEX, pointerEvents: 'none' }}
+    >
+      {children}
+    </div>,
     document.body
   );
 };
@@ -673,42 +689,44 @@ export const AppProvider = ({ children }) => {
           />
         )}
         {toast && (
-          <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[9999] pointer-events-none w-full max-w-md px-4 flex justify-center">
-            <div
-              className={`pointer-events-auto relative w-full overflow-hidden rounded-2xl border backdrop-blur-md flex items-center gap-3 px-5 py-4 shadow-2xl ${
-                isExiting ? 'animate-toast-out' : 'animate-toast'
-              } ${
-                toast.type === 'success'
-                  ? 'bg-emerald-50/95 border-emerald-300/80 text-emerald-900 shadow-emerald-500/20 dark:bg-emerald-950/90 dark:border-emerald-600/60 dark:text-emerald-50 dark:shadow-emerald-500/10'
-                  : 'bg-rose-50/95 border-rose-300/80 text-rose-900 shadow-rose-500/20 dark:bg-rose-950/90 dark:border-rose-600/60 dark:text-rose-50 dark:shadow-rose-500/10'
-              }`}
-            >
+          <ToastPortal isDark={darkMode}>
+            <div className="fixed top-6 left-1/2 -translate-x-1/2 pointer-events-none w-full max-w-md px-4 flex justify-center">
               <div
-                className={`absolute inset-0 pointer-events-none animate-toast-shimmer ${
+                className={`pointer-events-auto relative w-full overflow-hidden rounded-2xl border backdrop-blur-md flex items-center gap-3 px-5 py-4 shadow-2xl ${
+                  isExiting ? 'animate-toast-out' : 'animate-toast'
+                } ${
                   toast.type === 'success'
-                    ? 'bg-gradient-to-r from-transparent via-emerald-200/40 to-transparent dark:via-emerald-400/10'
-                    : 'bg-gradient-to-r from-transparent via-rose-200/40 to-transparent dark:via-rose-400/10'
-                }`}
-              />
-              <div
-                className={`relative shrink-0 w-10 h-10 rounded-xl flex items-center justify-center animate-toast-icon ${
-                  toast.type === 'success'
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300'
-                    : 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/20 dark:text-rose-300'
+                    ? 'bg-emerald-50/95 border-emerald-300/80 text-emerald-900 shadow-emerald-500/20 dark:bg-emerald-950/90 dark:border-emerald-600/60 dark:text-emerald-50 dark:shadow-emerald-500/10'
+                    : 'bg-rose-50/95 border-rose-300/80 text-rose-900 shadow-rose-500/20 dark:bg-rose-950/90 dark:border-rose-600/60 dark:text-rose-50 dark:shadow-rose-500/10'
                 }`}
               >
-                {toast.type === 'success' ? <CheckCircleIcon className="w-6 h-6" /> : <XCircleIcon className="w-6 h-6" />}
-              </div>
-              <span className="relative font-bold text-sm leading-snug pr-1">{toast.message}</span>
-              <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/5 dark:bg-white/5">
                 <div
-                  className={`h-full ${toast.type === 'success' ? 'bg-emerald-500' : 'bg-rose-500'} ${
-                    isExiting ? 'w-0' : 'animate-toast-progress'
+                  className={`absolute inset-0 pointer-events-none animate-toast-shimmer ${
+                    toast.type === 'success'
+                      ? 'bg-gradient-to-r from-transparent via-emerald-200/40 to-transparent dark:via-emerald-400/10'
+                      : 'bg-gradient-to-r from-transparent via-rose-200/40 to-transparent dark:via-rose-400/10'
                   }`}
                 />
+                <div
+                  className={`relative shrink-0 w-10 h-10 rounded-xl flex items-center justify-center animate-toast-icon ${
+                    toast.type === 'success'
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300'
+                      : 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/20 dark:text-rose-300'
+                  }`}
+                >
+                  {toast.type === 'success' ? <CheckCircleIcon className="w-6 h-6" /> : <XCircleIcon className="w-6 h-6" />}
+                </div>
+                <span className="relative font-bold text-sm leading-snug pr-1">{toast.message}</span>
+                <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/5 dark:bg-white/5">
+                  <div
+                    className={`h-full ${toast.type === 'success' ? 'bg-emerald-500' : 'bg-rose-500'} ${
+                      isExiting ? 'w-0' : 'animate-toast-progress'
+                    }`}
+                  />
+                </div>
               </div>
             </div>
-          </div>
+          </ToastPortal>
         )}
       </div>
     </AppContext.Provider>

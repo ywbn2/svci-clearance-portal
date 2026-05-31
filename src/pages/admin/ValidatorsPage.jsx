@@ -88,6 +88,17 @@ const ValidatorsPage = () => {
     if (DEPT_SCOPED_ROLES.includes(role) && !dept_code) {
       return showToast(`A ${role} must be assigned to a department.`, "error");
     }
+
+    const existingValidator = validators.find(v => v.id === editingId);
+    const isKeepingSameOffice = isEdit && existingValidator && existingValidator.office === office;
+
+    if (GLOBAL_ROLES.includes(role) && office && !isKeepingSameOffice) {
+      const officeTakenByValidator = validators.some(v => v.id !== editingId && v.office === office);
+      const officeTakenBySignatory = signatories.some(s => s.office === office);
+      if (officeTakenByValidator || officeTakenBySignatory) {
+        return showToast(`The '${office}' office already has an assigned account!`, "error");
+      }
+    }
     const emailToCheck = email.toLowerCase();
     const isEmailTakenByAdmin = adminUsers.some(u => u.email.toLowerCase() === emailToCheck);
     const isEmailTakenBySig = signatories.some(s => s.email.toLowerCase() === emailToCheck);
@@ -98,11 +109,28 @@ const ValidatorsPage = () => {
       return showToast(`The email '${email}' is already registered in the system!`, "error");
     }
 
-    // ── Enforce 1-per-dept-per-role uniqueness for validators only ──
+    // ── Enforce 1-per-dept-per-role uniqueness (validators + signatories) ──
     if (DEPT_SCOPED_ROLES.includes(role) && dept_code) {
-      if (validatorHasSlot(validators, { role, deptCode: dept_code, excludeId: editingId })) {
+      const existing = validators.find(v => v.id === editingId);
+      const isKeepingSameSlot = isEdit && existing &&
+        existing.role === role &&
+        normDeptCode(existing.dept_code) === normDeptCode(dept_code);
+
+      if (!isKeepingSameSlot && validatorHasSlot(validators, { role, deptCode: dept_code, excludeId: editingId })) {
         return showToast(
           `A validator with the ${role} role is already assigned to ${dept_code}. Choose a different role or department, or edit the existing validator account.`,
+          "error"
+        );
+      }
+      const signatoryHasDeptSlot = signatories.some(s =>
+        s.role === role &&
+        normDeptCode(s.dept_code) === normDeptCode(dept_code)
+      );
+      if (!isKeepingSameSlot && signatoryHasDeptSlot) {
+        return showToast(
+          role === 'Dept. Dean'
+            ? `The ${dept_code} department already has a Dean signatory assigned!`
+            : `There is already a ${role} signatory assigned to ${dept_code}!`,
           "error"
         );
       }
@@ -321,16 +349,34 @@ const ValidatorsPage = () => {
                       <option value="" disabled>Select Office</option>
                       {offices.filter(o => officeCategories[o] === 'School Clearance' || !officeCategories[o]).length > 0 && (
                         <optgroup label="School Clearance">
-                          {offices.filter(o => officeCategories[o] === 'School Clearance' || !officeCategories[o]).map(o => (
-                            <option key={o} value={o}>{o}</option>
-                          ))}
+                          {offices.filter(o => officeCategories[o] === 'School Clearance' || !officeCategories[o]).map(o => {
+                            const assignedVals = validators.filter(v => v.office === o && v.id !== editingId);
+                            const assignedSigs = signatories.filter(s => s.office === o);
+                            const isTaken = assignedVals.length > 0 || assignedSigs.length > 0;
+                            const assignee = assignedVals[0] || assignedSigs[0];
+                            const statusTitle = isTaken ? ` (Assigned to ${assignee?.name || assignee?.email || 'another account'})` : '';
+                            return (
+                              <option key={o} value={o} disabled={isTaken} className={isTaken ? 'italic text-slate-400' : ''}>
+                                {o}{statusTitle}
+                              </option>
+                            );
+                          })}
                         </optgroup>
                       )}
                       {offices.filter(o => officeCategories[o] === 'SSG Clearance').length > 0 && (
                         <optgroup label="SSG Clearance">
-                          {offices.filter(o => officeCategories[o] === 'SSG Clearance').map(o => (
-                            <option key={o} value={o}>{o}</option>
-                          ))}
+                          {offices.filter(o => officeCategories[o] === 'SSG Clearance').map(o => {
+                            const assignedVals = validators.filter(v => v.office === o && v.id !== editingId);
+                            const assignedSigs = signatories.filter(s => s.office === o);
+                            const isTaken = assignedVals.length > 0 || assignedSigs.length > 0;
+                            const assignee = assignedVals[0] || assignedSigs[0];
+                            const statusTitle = isTaken ? ` (Assigned to ${assignee?.name || assignee?.email || 'another account'})` : '';
+                            return (
+                              <option key={o} value={o} disabled={isTaken} className={isTaken ? 'italic text-slate-400' : ''}>
+                                {o}{statusTitle}
+                              </option>
+                            );
+                          })}
                         </optgroup>
                       )}
                     </select>
@@ -344,29 +390,36 @@ const ValidatorsPage = () => {
                       Assign to Department <span className="text-rose-500">*</span>
                     </label>
                     <p className="text-xs text-emerald-600 dark:text-emerald-500">
-                      Validators and signatories can share the same department (e.g. both CSD). Only one validator account per role per department is allowed.
+                      Only one account per role per department. Departments with an existing signatory or validator for this role cannot be selected.
                     </p>
                     <select
                       value={formData.dept_code}
                       onChange={e => setFormData({ ...formData, dept_code: e.target.value })}
                       className="w-full p-3 border border-emerald-300 dark:border-emerald-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     >
-                      <option value="">Select Department</option>
+                      <option value="" disabled>Select Department</option>
                       {departments.map(d => {
                         const validatorTaken = validatorHasSlot(validators, {
                           role: formData.role,
                           deptCode: d.code,
                           excludeId: editingId,
                         });
-                        const signatoryAssigned = signatories.some(s =>
+                        const signatoryTaken = signatories.some(s =>
                           s.role === formData.role &&
                           normDeptCode(s.dept_code) === normDeptCode(d.code)
                         );
+                        const isCurrentDept = editingId && normDeptCode(formData.dept_code) === normDeptCode(d.code);
+                        const isTaken = (validatorTaken || signatoryTaken) && !isCurrentDept;
                         let suffix = '';
                         if (validatorTaken) suffix = ' — Validator already assigned';
-                        else if (signatoryAssigned) suffix = ' — Signatory also assigned';
+                        else if (signatoryTaken) suffix = ' — Signatory already assigned';
                         return (
-                          <option key={d.id} value={d.code}>
+                          <option
+                            key={d.id}
+                            value={d.code}
+                            disabled={isTaken}
+                            className={isTaken ? 'text-slate-400 italic' : ''}
+                          >
                             {d.name} ({d.code}){suffix}
                           </option>
                         );

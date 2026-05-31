@@ -24,6 +24,13 @@ export const getRemainingDays = (expDate) => {
   return Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
 };
 // ────────────────────────────────────────────────────────────────
+/** Department code for filters/display — matches admin StudentsPage logic. */
+export const resolveStudentDeptCode = (student, departments = []) => {
+  const fromCourse = departments.find(dep => (dep.assignedCourses || []).includes(student.course));
+  if (fromCourse?.code) return fromCourse.code;
+  return (student.dept || student.department || '').trim();
+};
+
 export const getScopedOfficeName = (office, deptCode) => {
   if (!deptCode || !office) return office;
 

@@ -6,6 +6,7 @@ import { Card } from '../../components/Navigation';
 import { Modal, ModalPortal } from '../../components/Navigation';
 import { TablePagination } from '../../components/TablePagination';
 import { paginateList } from '../../utils/seedTestStudents';
+import { resolveStudentDeptCode } from '../../utils/helpers';
 
 const ValidatorStudentsPage = () => {
   const { students, setStudents, currentUser, showToast, showConfirm, logAction, courses, departments, yearLevels, signingEnabled, validators } = useContext(AppContext);
@@ -84,12 +85,8 @@ const ValidatorStudentsPage = () => {
       const matchStatus = activeStatusFilters.length === 0 || activeStatusFilters.includes(valStatus);
       const matchCourse = activeCourseFilters.length === 0 || activeCourseFilters.includes(s.course);
       const matchYear = activeYearFilters.length === 0 || activeYearFilters.includes(s.yearLevel);
-      const matchDept = activeDeptFilters.length === 0
-        || activeDeptFilters.includes(s.department)
-        || activeDeptFilters.some(code => {
-            const deptFullName = (departments.find(d => (d.code || '') === code)?.name || '').trim().toLowerCase();
-            return deptFullName !== '' && deptFullName === (s.dept || '').trim().toLowerCase();
-          });
+      const resolvedDept = resolveStudentDeptCode(s, departments);
+      const matchDept = activeDeptFilters.length === 0 || activeDeptFilters.includes(resolvedDept);
       return matchSearch && matchStatus && matchCourse && matchYear && matchDept;
     }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || ''));
   }, [visibleStudents, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, office, departments]);
@@ -444,7 +441,7 @@ const ValidatorStudentsPage = () => {
                     <td className="p-4 font-bold text-slate-700 dark:text-slate-200">{s.id}</td>
                     <td className="p-4 font-bold text-slate-800 dark:text-white">{s.name || `${s.firstname || ''} ${s.lastname || ''}`.trim() || '—'}</td>
                     <td className="p-4 text-slate-600 dark:text-slate-400">{s.course || '—'}</td>
-                    <td className="p-4 text-slate-600 dark:text-slate-400">{s.department || s.dept || '—'}</td>
+                    <td className="p-4 text-slate-600 dark:text-slate-400">{resolveStudentDeptCode(s, departments) || '—'}</td>
                     <td className="p-4 text-slate-600 dark:text-slate-400">{s.yearLevel || '—'}</td>
                     <td className="p-4">
                       <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wide ${valStatus === 'Approved' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/50' : 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400 border border-amber-200 dark:border-amber-800/50'}`}>

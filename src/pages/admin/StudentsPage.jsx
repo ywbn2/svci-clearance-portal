@@ -6,7 +6,7 @@ import * as XLSX from 'xlsx';
 import { Card } from '../../components/Navigation';
 import { Modal, ModalPortal } from '../../components/Navigation';
 import { TablePagination } from '../../components/TablePagination';
-import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays } from '../../utils/helpers';
+import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays, resolveStudentDeptCode } from '../../utils/helpers';
 import { buildTestStudents, isTestStudentId, paginateList, TEST_STUDENT_COUNT, TEST_STUDENT_PASSWORD } from '../../utils/seedTestStudents';
 import bcrypt from 'bcryptjs';
 
@@ -252,11 +252,7 @@ const StudentsPage = () => {
     const matchStatus = activeStatusFilters.length === 0 || activeStatusFilters.includes(s.status);
     const matchCourse = activeCourseFilters.length === 0 || activeCourseFilters.includes(s.course);
     const matchYear = activeYearFilters.length === 0 || activeYearFilters.includes(s.yearLevel);
-    const resolvedDept = (() => {
-      const d = departments.find(dep => (dep.assignedCourses || []).includes(s.course));
-      if (d) return d.code;
-      return (s.dept || s.department || '').trim();
-    })();
+    const resolvedDept = resolveStudentDeptCode(s, departments);
     const matchDept = activeDeptFilters.length === 0 || activeDeptFilters.includes(resolvedDept);
     return matchSearch && matchStatus && matchCourse && matchYear && matchDept;
   }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || '')), [students, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, departments]);

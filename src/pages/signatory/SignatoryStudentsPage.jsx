@@ -7,6 +7,7 @@ import { Card } from '../../components/Navigation';
 import { Modal, ModalPortal } from '../../components/Navigation';
 import { TablePagination } from '../../components/TablePagination';
 import { paginateList } from '../../utils/seedTestStudents';
+import { resolveStudentDeptCode } from '../../utils/helpers';
 
 
 const SignatoryStudentsPage = () => {
@@ -138,12 +139,8 @@ const SignatoryStudentsPage = () => {
       const matchStatus = activeStatusFilters.length === 0 || activeStatusFilters.includes(clearanceStatus);
       const matchCourse = activeCourseFilters.length === 0 || activeCourseFilters.includes(s.course);
       const matchYear = activeYearFilters.length === 0 || activeYearFilters.includes(s.yearLevel);
-      const matchDept = activeDeptFilters.length === 0 
-        || activeDeptFilters.includes(s.department)
-        || activeDeptFilters.some(code => {
-            const deptFullName = (departments.find(d => (d.code || '') === code)?.name || '').trim().toLowerCase();
-            return deptFullName !== '' && deptFullName === (s.dept || '').trim().toLowerCase();
-          });
+      const resolvedDept = resolveStudentDeptCode(s, departments);
+      const matchDept = activeDeptFilters.length === 0 || activeDeptFilters.includes(resolvedDept);
       return matchSearch && matchStatus && matchCourse && matchYear && matchDept;
     }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || ''));
   }, [visibleStudents, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, departments]);
@@ -222,7 +219,7 @@ const SignatoryStudentsPage = () => {
           s.id || '—',
           s.name || `${s.firstname || ''} ${s.lastname || ''}`.trim() || '—',
           s.course || '—',
-          s.department || '—',
+          resolveStudentDeptCode(s, departments) || '—',
           s.yearLevel || '—'
         ];
         
@@ -621,7 +618,14 @@ const SignatoryStudentsPage = () => {
                        onChange={toggleSelectAll} 
                      />
                    </th>
-                   <th className="p-4">ID</th><th className="p-4">Name</th><th className="p-4">Course</th><th className="p-4">Year Level</th>{officeHasValidator && <th className="p-4">Validator</th>}<th className="p-4">Status</th><th className="p-4 text-center">Action</th>
+                   <th className="p-4 font-black text-slate-600 dark:text-slate-300">ID</th>
+                   <th className="p-4 font-black text-slate-600 dark:text-slate-300">Name</th>
+                   <th className="p-4 font-black text-slate-600 dark:text-slate-300">Course</th>
+                   <th className="p-4 font-black text-slate-600 dark:text-slate-300">Department</th>
+                   <th className="p-4 font-black text-slate-600 dark:text-slate-300">Year Level</th>
+                   {officeHasValidator && <th className="p-4 font-black text-slate-600 dark:text-slate-300">Validator</th>}
+                   <th className="p-4 font-black text-slate-600 dark:text-slate-300">Status</th>
+                   <th className="p-4 font-black text-slate-600 dark:text-slate-300 text-center">Action</th>
                  </tr>
                </thead>
               <tbody className="text-slate-700 dark:text-slate-300">
@@ -640,6 +644,7 @@ const SignatoryStudentsPage = () => {
                     <td className="p-4">
                       <span className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2 py-1 rounded text-xs font-black">{s.course}</span>
                     </td>
+                    <td className="p-4 text-slate-600 dark:text-slate-400">{resolveStudentDeptCode(s, departments) || '—'}</td>
                     <td className="p-4 text-slate-500 text-xs font-bold">{s.yearLevel || 'N/A'}</td>
                     {officeHasValidator && <td className="p-4">{(() => {
                       const validatorApproved = isValidatorApproved(s);
@@ -703,7 +708,7 @@ const SignatoryStudentsPage = () => {
                     </td>
                   </tr>
                 ))}
-                {filtered.length === 0 && (<tr><td colSpan="8" className="p-8 text-center"><div className="flex flex-col items-center gap-3 text-slate-500"><div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-500"><StudentsIcon className="w-7 h-7" /></div><p className="font-bold text-slate-700 dark:text-slate-200">No students found</p>{isDeptSpecific && userDeptCode ? <p className="text-sm">No registered students matched department <span className="font-black text-indigo-600 dark:text-indigo-400">{currentUser?.dept_code}</span>. Make sure students are registered and assigned to the correct department.</p> : <p className="text-sm">No students match your current filters.</p>}</div></td></tr>)}
+                {filtered.length === 0 && (<tr><td colSpan={officeHasValidator ? 9 : 8} className="p-8 text-center"><div className="flex flex-col items-center gap-3 text-slate-500"><div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-500"><StudentsIcon className="w-7 h-7" /></div><p className="font-bold text-slate-700 dark:text-slate-200">No students found</p>{isDeptSpecific && userDeptCode ? <p className="text-sm">No registered students matched department <span className="font-black text-indigo-600 dark:text-indigo-400">{currentUser?.dept_code}</span>. Make sure students are registered and assigned to the correct department.</p> : <p className="text-sm">No students match your current filters.</p>}</div></td></tr>)}
               </tbody>
            </table>
          </div>

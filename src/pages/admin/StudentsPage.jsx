@@ -6,7 +6,7 @@ import * as XLSX from 'xlsx';
 import { Card } from '../../components/Navigation';
 import { Modal, ModalPortal } from '../../components/Navigation';
 import { TablePagination } from '../../components/TablePagination';
-import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays, resolveStudentDeptCode } from '../../utils/helpers';
+import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays, resolveStudentDeptCode, getDeptFilterToggleNext } from '../../utils/helpers';
 import { buildTestStudents, isTestStudentId, paginateList, TEST_STUDENT_COUNT, TEST_STUDENT_PASSWORD } from '../../utils/seedTestStudents';
 import bcrypt from 'bcryptjs';
 
@@ -333,26 +333,10 @@ const StudentsPage = () => {
     else setFn([...currentArr, val]);
   };
 
-  // Smart dept toggle: auto-selects/deselects the courses assigned to that department
   const toggleDeptFilter = (deptCode) => {
-    const deptObj = departments.find(d => d.code === deptCode);
-    const deptCourses = deptObj?.assignedCourses || [];
-
-    if (activeDeptFilters.includes(deptCode)) {
-      // Deselecting: remove dept, and remove its courses IF they're not shared with another active dept
-      const remainingDepts = activeDeptFilters.filter(d => d !== deptCode);
-      const coursesStillNeeded = new Set(
-        departments.filter(d => remainingDepts.includes(d.code)).flatMap(d => d.assignedCourses || [])
-      );
-      const newCourseFilters = activeCourseFilters.filter(c => !deptCourses.includes(c) || coursesStillNeeded.has(c));
-      setActiveDeptFilters(remainingDepts);
-      setActiveCourseFilters(newCourseFilters);
-    } else {
-      // Selecting: add dept and auto-add its courses
-      setActiveDeptFilters([...activeDeptFilters, deptCode]);
-      const newCourses = deptCourses.filter(c => !activeCourseFilters.includes(c));
-      setActiveCourseFilters([...activeCourseFilters, ...newCourses]);
-    }
+    const next = getDeptFilterToggleNext(deptCode, departments, activeDeptFilters, activeCourseFilters);
+    setActiveDeptFilters(next.activeDeptFilters);
+    setActiveCourseFilters(next.activeCourseFilters);
   };
 
   const handleSeedTestStudents = async () => {

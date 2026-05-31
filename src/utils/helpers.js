@@ -31,6 +31,32 @@ export const resolveStudentDeptCode = (student, departments = []) => {
   return (student.dept || student.department || '').trim();
 };
 
+/** Toggle department filter and sync linked course chips (admin StudentsPage behavior). */
+export const getDeptFilterToggleNext = (deptCode, departments, activeDeptFilters, activeCourseFilters) => {
+  const deptObj = departments.find(d => d.code === deptCode);
+  const deptCourses = deptObj?.assignedCourses || [];
+
+  if (activeDeptFilters.includes(deptCode)) {
+    const remainingDepts = activeDeptFilters.filter(d => d !== deptCode);
+    const coursesStillNeeded = new Set(
+      departments.filter(d => remainingDepts.includes(d.code)).flatMap(d => d.assignedCourses || [])
+    );
+    return {
+      activeDeptFilters: remainingDepts,
+      activeCourseFilters: activeCourseFilters.filter(
+        c => !deptCourses.includes(c) || coursesStillNeeded.has(c)
+      ),
+    };
+  }
+  return {
+    activeDeptFilters: [...activeDeptFilters, deptCode],
+    activeCourseFilters: [
+      ...activeCourseFilters,
+      ...deptCourses.filter(c => !activeCourseFilters.includes(c)),
+    ],
+  };
+};
+
 export const getScopedOfficeName = (office, deptCode) => {
   if (!deptCode || !office) return office;
 

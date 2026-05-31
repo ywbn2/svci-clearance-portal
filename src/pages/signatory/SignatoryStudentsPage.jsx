@@ -7,7 +7,7 @@ import { Card } from '../../components/Navigation';
 import { Modal, ModalPortal } from '../../components/Navigation';
 import { TablePagination } from '../../components/TablePagination';
 import { paginateList } from '../../utils/seedTestStudents';
-import { resolveStudentDeptCode } from '../../utils/helpers';
+import { resolveStudentDeptCode, getDeptFilterToggleNext } from '../../utils/helpers';
 
 
 const SignatoryStudentsPage = () => {
@@ -29,6 +29,12 @@ const SignatoryStudentsPage = () => {
   const toggleFilter = (setFn, currentArr, val) => {
     if (currentArr.includes(val)) setFn(currentArr.filter(i => i !== val));
     else setFn([...currentArr, val]);
+  };
+
+  const toggleDeptFilter = (deptCode) => {
+    const next = getDeptFilterToggleNext(deptCode, departments, activeDeptFilters, activeCourseFilters);
+    setActiveDeptFilters(next.activeDeptFilters);
+    setActiveCourseFilters(next.activeCourseFilters);
   };
 
   // Dept-scoping: a signatory is dept-scoped if and only if they have a dept_code assigned.
@@ -574,7 +580,7 @@ const SignatoryStudentsPage = () => {
                 <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Department</span>
                 <div className="grid grid-cols-3 gap-1">
                   {departments.map(d => (
-                    <button key={d.id} onClick={() => toggleFilter(setActiveDeptFilters, activeDeptFilters, d.code)}
+                    <button key={d.id} onClick={() => toggleDeptFilter(d.code)}
                       className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-all border-2 truncate ${activeDeptFilters.includes(d.code) ? 'bg-violet-600 text-white border-violet-700' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`} title={d.name}>
                       {d.code}
                     </button>

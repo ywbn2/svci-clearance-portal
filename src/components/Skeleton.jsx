@@ -8,19 +8,41 @@ export const Skeleton = ({ className = '' }) => (
 );
 
 export const DashboardPageSkeleton = () => (
-  <div className="dashboard-fit h-full min-h-0 -m-4 md:-m-8 p-4 md:p-5 flex flex-col gap-3 overflow-hidden animate-fade-in">
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 shrink-0">
+  <div className="space-y-8 pb-8 animate-fade-in">
+    <div className="space-y-2">
+      <Skeleton className="h-9 w-64 max-w-full rounded-2xl" />
+      <Skeleton className="h-4 w-80 max-w-full rounded-lg" />
+    </div>
+    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-6">
       {Array.from({ length: 6 }).map((_, i) => (
-        <Skeleton key={i} className="h-20 rounded-3xl" />
+        <Card key={i} className="space-y-3 !p-6">
+          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-10 w-16 rounded-2xl" />
+        </Card>
       ))}
     </div>
-    <div className="flex-1 min-h-0 flex flex-col gap-3">
-      <div className="flex-[1.15] min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <Skeleton className="rounded-3xl" />
-        <Skeleton className="rounded-3xl" />
-      </div>
-      <Skeleton className="flex-1 min-h-0 rounded-3xl" />
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      <Card className="!p-6 space-y-4">
+        <Skeleton className="h-6 w-40 rounded-lg" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {Array.from({ length: 11 }).map((_, i) => (
+            <Skeleton key={i} className="h-10 rounded-lg" />
+          ))}
+        </div>
+      </Card>
+      <Card className="!p-6 space-y-3">
+        <Skeleton className="h-6 w-36 rounded-lg" />
+        {Array.from({ length: 5 }).map((_, i) => (
+          <Skeleton key={i} className="h-11 rounded-xl" />
+        ))}
+      </Card>
     </div>
+    <Card className="!p-0 overflow-hidden">
+      <Skeleton className="h-12 w-full rounded-none" />
+      {Array.from({ length: 5 }).map((_, i) => (
+        <Skeleton key={i} className="h-14 w-full rounded-none border-t border-slate-100 dark:border-slate-800" />
+      ))}
+    </Card>
   </div>
 );
 

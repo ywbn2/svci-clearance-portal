@@ -223,18 +223,14 @@ export const Topbar = ({ onMenuToggle }) => {
 
 export const ProtectedAdminLayout = ({ children }) => {
   const { currentUser, darkMode, isInitialized } = useContext(AppContext);
-  const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const isDashboard = location.pathname === '/';
   if (!currentUser) return <Navigate to="/login" replace />;
   return (
     <div className={`flex bg-slate-50/50 dark:bg-[#0a0f1c] h-screen text-slate-800 dark:text-slate-100 font-sans transition-colors duration-300 ${darkMode ? 'dark' : ''}`}>
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
         <Topbar onMenuToggle={() => setSidebarOpen(o => !o)} />
-        <main
-          className={`flex-1 min-h-0 p-4 md:p-8 ${isDashboard ? 'overflow-hidden' : 'overflow-y-auto'}`}
-        >
+        <main className="flex-1 overflow-y-auto p-4 md:p-8">
           {!isInitialized ? <PageSkeleton /> : children}
         </main>
       </div>

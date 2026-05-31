@@ -3,11 +3,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
+import { AuthPageSkeleton } from '../../components/Skeleton';
 import emailjs from '@emailjs/browser';
 import bcrypt from 'bcryptjs';
 
 const ForgotPasswordPage = () => {
-  const { darkMode, students, adminUsers, signatories, validators, currentUser, showToast } = useContext(AppContext);
+  const { darkMode, students, adminUsers, signatories, validators, currentUser, showToast, isInitialized } = useContext(AppContext);
   const navigate = useNavigate();
   
   useEffect(() => {
@@ -98,6 +99,8 @@ const ForgotPasswordPage = () => {
       navigate('/login');
     }
   };
+
+  if (!isInitialized) return <AuthPageSkeleton />;
 
   return (
     <div className={`min-h-screen flex items-center justify-center bg-slate-50/50 dark:bg-[#0a0f1c] p-4 transition-colors ${darkMode ? 'dark' : ''}`}>

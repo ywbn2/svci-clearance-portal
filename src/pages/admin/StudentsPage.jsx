@@ -1,11 +1,13 @@
-import React, { useState, useContext } from 'react';
+import React, { useState, useContext, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import * as XLSX from 'xlsx';
 import { Card } from '../../components/Navigation';
 import { Modal, ModalPortal } from '../../components/Navigation';
+import { TablePagination } from '../../components/TablePagination';
 import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays } from '../../utils/helpers';
+import { buildTestStudents, isTestStudentId, paginateList, TEST_STUDENT_COUNT, TEST_STUDENT_PASSWORD } from '../../utils/seedTestStudents';
 import bcrypt from 'bcryptjs';
 
 const EditDaysModal = ({ student, onClose, onConfirm }) => {
@@ -241,6 +243,37 @@ const StudentsPage = () => {
   const [activeCourseFilters, setActiveCourseFilters] = useState([]);
   const [activeYearFilters, setActiveYearFilters] = useState([]);
   const [activeDeptFilters, setActiveDeptFilters] = useState([]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [isSeeding, setIsSeeding] = useState(false);
+  const itemsPerPage = 15;
+
+  const filteredStudents = useMemo(() => students.filter(s => {
+    const matchSearch = (s.name?.toLowerCase() || '').includes(search.toLowerCase()) || (s.id?.toLowerCase() || '').includes(search.toLowerCase());
+    const matchStatus = activeStatusFilters.length === 0 || activeStatusFilters.includes(s.status);
+    const matchCourse = activeCourseFilters.length === 0 || activeCourseFilters.includes(s.course);
+    const matchYear = activeYearFilters.length === 0 || activeYearFilters.includes(s.yearLevel);
+    const resolvedDept = (() => {
+      const d = departments.find(dep => (dep.assignedCourses || []).includes(s.course));
+      if (d) return d.code;
+      return (s.dept || s.department || '').trim();
+    })();
+    const matchDept = activeDeptFilters.length === 0 || activeDeptFilters.includes(resolvedDept);
+    return matchSearch && matchStatus && matchCourse && matchYear && matchDept;
+  }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || '')), [students, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, departments]);
+
+  const pagination = useMemo(
+    () => paginateList(filteredStudents, currentPage, itemsPerPage),
+    [filteredStudents, currentPage, itemsPerPage]
+  );
+  const paginatedStudents = pagination.items;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters]);
+
+  useEffect(() => {
+    if (currentPage > pagination.totalPages) setCurrentPage(pagination.totalPages);
+  }, [currentPage, pagination.totalPages]);
 
   const exportToExcel = () => {
     try {
@@ -326,20 +359,57 @@ const StudentsPage = () => {
     }
   };
 
-  const filteredStudents = students.filter(s => {
-    const matchSearch = (s.name?.toLowerCase() || '').includes(search.toLowerCase()) || (s.id?.toLowerCase() || '').includes(search.toLowerCase());
-    const matchStatus = activeStatusFilters.length === 0 || activeStatusFilters.includes(s.status);
-    const matchCourse = activeCourseFilters.length === 0 || activeCourseFilters.includes(s.course);
-    const matchYear = activeYearFilters.length === 0 || activeYearFilters.includes(s.yearLevel);
-    // Resolve dept code via course lookup - works for all records regardless of s.dept value
-    const resolvedDept = (() => {
-      const d = departments.find(dep => (dep.assignedCourses || []).includes(s.course));
-      if (d) return d.code;
-      return (s.dept || s.department || '').trim();
-    })();
-    const matchDept = activeDeptFilters.length === 0 || activeDeptFilters.includes(resolvedDept);
-    return matchSearch && matchStatus && matchCourse && matchYear && matchDept;
-  }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || ''));
+  const handleSeedTestStudents = async () => {
+    if (!await showConfirm(
+      `Create ${TEST_STUDENT_COUNT} test students (TEST-0001 … TEST-${String(TEST_STUDENT_COUNT).padStart(4, '0')})?\n\nPassword for all: ${TEST_STUDENT_PASSWORD}`,
+      'Generate Test Students',
+      false
+    )) return;
+
+    setIsSeeding(true);
+    try {
+      const existingIds = new Set(students.map(s => s.id));
+      const passwordHash = bcrypt.hashSync(TEST_STUDENT_PASSWORD, 10);
+      const toInsert = buildTestStudents(passwordHash, existingIds);
+      if (toInsert.length === 0) {
+        return showToast('All test students already exist.', 'success');
+      }
+
+      const chunkSize = 25;
+      const inserted = [];
+      for (let i = 0; i < toInsert.length; i += chunkSize) {
+        const chunk = toInsert.slice(i, i + chunkSize);
+        const { error } = await supabase.from('students').insert(chunk);
+        if (error) throw new Error(error.message);
+        inserted.push(...chunk);
+      }
+
+      setStudents(prev => [...prev, ...inserted].sort((a, b) => (a.lastname || '').localeCompare(b.lastname || '')));
+      showToast(`Created ${inserted.length} test student(s). Login: TEST-0001 / ${TEST_STUDENT_PASSWORD}`, 'success');
+      if (logAction) logAction(currentUser, 'Seeded Test Students', `Created ${inserted.length} placeholder student records`);
+    } catch (err) {
+      showToast(`Seed failed: ${err.message}`, 'error');
+    } finally {
+      setIsSeeding(false);
+    }
+  };
+
+  const handleRemoveTestStudents = async () => {
+    const testIds = students.filter(s => isTestStudentId(s.id)).map(s => s.id);
+    if (testIds.length === 0) return showToast('No test students found.', 'error');
+    if (!await showConfirm(`Delete ${testIds.length} test student(s) (IDs starting with TEST-)?`, 'Remove Test Students', true)) return;
+
+    const rollback = [...students];
+    setStudents(students.filter(s => !isTestStudentId(s.id)));
+    const { error } = await supabase.from('students').delete().in('id', testIds);
+    if (error) {
+      setStudents(rollback);
+      return showToast(error.message, 'error');
+    }
+    showToast(`Removed ${testIds.length} test student(s).`, 'success');
+    if (logAction) logAction(currentUser, 'Removed Test Students', `Deleted ${testIds.length} TEST-* records`);
+  };
+
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({
     id: '', firstname: '', middlename: '', lastname: '', dob: '', gender: '', yearLevel: '', course: '', email: '', password: ''
@@ -566,6 +636,14 @@ const StudentsPage = () => {
               🛠 Repair Data
             </button>
           )}
+          <button onClick={handleSeedTestStudents} disabled={isSeeding} className="bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300 px-4 py-2 rounded-lg font-bold hover:bg-violet-200 transition shadow-sm flex items-center gap-2 text-sm border border-violet-200 dark:border-violet-800 disabled:opacity-50">
+            {isSeeding ? 'Generating…' : '+ 100 Test Students'}
+          </button>
+          {students.some(s => isTestStudentId(s.id)) && (
+            <button onClick={handleRemoveTestStudents} className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 px-4 py-2 rounded-lg font-bold hover:bg-slate-200 dark:hover:bg-slate-700 transition shadow-sm text-sm border border-slate-200 dark:border-slate-700">
+              Remove Test Data
+            </button>
+          )}
           <button onClick={exportToExcel} className="bg-emerald-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-emerald-700 transition shadow-md flex items-center gap-2 text-sm">
             📊 Export Excel
           </button>
@@ -640,8 +718,8 @@ const StudentsPage = () => {
             <tr><th className="p-4">ID</th><th className="p-4 " style={{ minWidth: '200px' }}>Name</th><th className="p-4">Course</th><th className="p-4">Year Level</th><th className="p-4">Department</th><th className="p-4">Clearance</th><th className="p-4">Account</th><th className="p-4">Expiration</th><th className="p-4">Remaining</th><th className="p-4 text-center">Actions</th></tr>
           </thead>
           <tbody className="text-slate-700 dark:text-slate-300">
-            {filteredStudents.map((student, idx) => (
-              <tr key={idx} className={`border-b last:border-0 dark:border-slate-700 transition ${idx % 2 === 0 ? 'bg-white dark:bg-slate-900/30' : 'bg-slate-50/50 dark:bg-slate-800/20'} hover:bg-blue-50/50 dark:hover:bg-slate-700/40`}>
+            {paginatedStudents.map((student, idx) => (
+              <tr key={student.id} className={`border-b last:border-0 dark:border-slate-700 transition ${idx % 2 === 0 ? 'bg-white dark:bg-slate-900/30' : 'bg-slate-50/50 dark:bg-slate-800/20'} hover:bg-blue-50/50 dark:hover:bg-slate-700/40`}>
                  <td className="p-4">{student.id}</td>
                  <td className="p-4 font-bold text-slate-900 dark:text-white">{student.name}</td>
                  <td className="p-4">
@@ -723,10 +801,19 @@ const StudentsPage = () => {
                  </td>
                </tr>
             ))}
-            {filteredStudents.length === 0 && <tr><td colSpan="10" className="p-8 text-center text-slate-400 italic">No students match your filter criteria.</td></tr>}
+            {paginatedStudents.length === 0 && <tr><td colSpan="10" className="p-8 text-center text-slate-400 italic">No students match your filter criteria.</td></tr>}
           </tbody>
         </table>
       </div>
+
+      <TablePagination
+        currentPage={pagination.currentPage}
+        totalPages={pagination.totalPages}
+        totalItems={pagination.total}
+        startIndex={pagination.startIndex}
+        endIndex={pagination.endIndex}
+        onPageChange={setCurrentPage}
+      />
 
       {clearanceModal && (() => {
         // Build effective offices for this student (global + dept-scoped) for Bug #17 fix

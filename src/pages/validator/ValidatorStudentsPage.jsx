@@ -1,9 +1,11 @@
-import React, { useState, useContext, useMemo } from 'react';
+import React, { useState, useContext, useMemo, useEffect } from 'react';
 import { supabase } from '../../supabaseClient';
-import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon } from '../../icons';
+import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon, KeyIcon, LockIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
 import { Modal, ModalPortal } from '../../components/Navigation';
+import { TablePagination } from '../../components/TablePagination';
+import { paginateList } from '../../utils/seedTestStudents';
 
 const ValidatorStudentsPage = () => {
   const { students, setStudents, currentUser, showToast, showConfirm, logAction, courses, departments, yearLevels, signingEnabled, validators } = useContext(AppContext);
@@ -13,6 +15,8 @@ const ValidatorStudentsPage = () => {
   const [activeCourseFilters, setActiveCourseFilters] = useState([]);
   const [activeYearFilters, setActiveYearFilters] = useState([]);
   const [activeDeptFilters, setActiveDeptFilters] = useState([]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 15;
 
 
 
@@ -89,6 +93,20 @@ const ValidatorStudentsPage = () => {
       return matchSearch && matchStatus && matchCourse && matchYear && matchDept;
     }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || ''));
   }, [visibleStudents, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, office, departments]);
+
+  const pagination = useMemo(
+    () => paginateList(filtered, currentPage, itemsPerPage),
+    [filtered, currentPage, itemsPerPage]
+  );
+  const paginatedStudents = pagination.items;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters]);
+
+  useEffect(() => {
+    if (currentPage > pagination.totalPages) setCurrentPage(pagination.totalPages);
+  }, [currentPage, pagination.totalPages]);
 
   const toggleSelection = (id) => {
     if (selectedStudents.includes(id)) {
@@ -415,7 +433,7 @@ const ValidatorStudentsPage = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-              {filtered.map(s => {
+              {paginatedStudents.map(s => {
                 const valStatus = getValidationStatus(s);
                 const isSelected = selectedStudents.includes(s.id);
                 return (
@@ -435,56 +453,131 @@ const ValidatorStudentsPage = () => {
                       </span>
                     </td>
                     <td className="p-4">
-                      <div className="flex items-center justify-center gap-2">
+                      <div className="flex items-center justify-center gap-1.5">
                         {signingEnabled ? (
                           <>
-                            <button onClick={() => validateStudent(s, 'approve')} disabled={valStatus === 'Approved'} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1 ${valStatus === 'Approved' ? 'opacity-40 cursor-not-allowed bg-emerald-100 text-emerald-700' : 'bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm'}`}>
-                              <CheckCircleIcon className="w-3.5 h-3.5"/> Approve
+                            <button
+                              onClick={() => validateStudent(s, 'approve')}
+                              disabled={valStatus === 'Approved'}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
+                                valStatus === 'Approved'
+                                  ? 'opacity-30 cursor-not-allowed bg-emerald-500/5 text-emerald-600 border-emerald-500/10'
+                                  : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20 dark:hover:bg-emerald-500/25'
+                              }`}
+                            >
+                              <CheckCircleIcon className="w-3.5 h-3.5 shrink-0" />
+                              Approve
                             </button>
-                            <button onClick={() => validateStudent(s, 'revoke')} disabled={valStatus !== 'Approved'} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1 ${valStatus !== 'Approved' ? 'opacity-40 cursor-not-allowed bg-rose-100 text-rose-700' : 'bg-rose-500 text-white hover:bg-rose-600 shadow-sm'}`}>
-                              <XCircleIcon className="w-3.5 h-3.5"/> Revoke
+                            <button
+                              onClick={() => validateStudent(s, 'revoke')}
+                              disabled={valStatus !== 'Approved'}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
+                                valStatus !== 'Approved'
+                                  ? 'opacity-30 cursor-not-allowed bg-rose-500/5 text-rose-600 border-rose-500/10'
+                                  : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20 hover:bg-rose-500/20 dark:hover:bg-rose-500/25'
+                              }`}
+                            >
+                              <XCircleIcon className="w-3.5 h-3.5 shrink-0" />
+                              Revoke
                             </button>
                           </>
                         ) : (
-                          <span className="text-xs font-bold text-slate-400 dark:text-slate-500 italic">Disabled</span>
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-600 border border-slate-200 dark:border-slate-700">
+                            <LockIcon className="w-3.5 h-3.5 shrink-0" />
+                            Disabled
+                          </span>
                         )}
                       </div>
                     </td>
                   </tr>
                 );
               })}
-              {filtered.length === 0 && (
+              {paginatedStudents.length === 0 && (
                 <tr><td colSpan="8" className="p-12 text-center text-slate-500 dark:text-slate-400 font-bold italic">No students found in your scope.</td></tr>
               )}
             </tbody>
           </table>
         </div>
+        <TablePagination
+          currentPage={pagination.currentPage}
+          totalPages={pagination.totalPages}
+          totalItems={pagination.total}
+          startIndex={pagination.startIndex}
+          endIndex={pagination.endIndex}
+          onPageChange={setCurrentPage}
+        />
       </Card>
 
       {/* Secret Key Modal */}
       {keyModalState && (
         <ModalPortal>
-          <div className="flex items-center justify-center p-4 animate-fade-in" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.30)', zIndex: 9999 }}>
-            <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-[0_30px_60px_rgba(0,0,0,0.18)] border border-slate-200/50 dark:border-slate-800/50">
-              <h2 className="text-2xl font-black text-slate-800 dark:text-white mb-2">Confirm Validation</h2>
-              <p className="text-slate-600 dark:text-slate-400 mb-6">
-                Enter your secret key to proceed with {keyModalState.student?.name || 'this student'}.
-              </p>
-              <div className="mb-6">
-                <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Secret Key</label>
-                <input
-                  type="password"
-                  value={keyInput}
-                  onChange={e => setKeyInput(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && handleKeySubmit()}
-                  className="w-full p-4 border-2 border-slate-200 dark:border-slate-800 focus:border-[#092B9C] rounded-2xl bg-white dark:bg-slate-800 dark:text-white font-bold text-xl outline-none transition"
-                  placeholder="••••••••"
-                  autoFocus
-                />
+          <div
+            className="flex items-center justify-center p-4 animate-fade-in bg-black/30 dark:bg-black/60 backdrop-blur-sm"
+            style={{ position: 'fixed', inset: 0, zIndex: 9999 }}
+          >
+            <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-[0_32px_80px_rgba(0,0,0,0.28)] border border-slate-200/60 dark:border-slate-700/60 overflow-hidden">
+              <div className="bg-blue-600 px-6 pt-6 pb-5">
+                <div className="flex items-center gap-4">
+                  <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/20 flex items-center justify-center shrink-0 shadow-lg">
+                    <KeyIcon className="w-6 h-6 text-white" />
+                  </div>
+                  <div>
+                    <h2 className="text-xl font-black text-white tracking-tight">Confirm Validation</h2>
+                    <p className="text-blue-100/90 text-sm font-medium mt-0.5">Enter your secret key to continue</p>
+                  </div>
+                </div>
               </div>
-              <div className="flex gap-4">
-                <button onClick={() => { setKeyModalState(null); keyModalState?.resolve(null); }} className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold rounded-2xl hover:bg-slate-200 dark:hover:bg-slate-700 transition">Cancel</button>
-                <button onClick={handleKeySubmit} className="flex-1 py-3 text-white font-bold rounded-2xl shadow-md transition bg-[#092B9C] hover:bg-blue-800">Confirm</button>
+
+              <div className="p-6 space-y-5">
+                <div className="rounded-2xl border border-blue-200/70 dark:border-blue-800/40 bg-gradient-to-br from-blue-50 via-white to-blue-50 dark:from-blue-950/30 dark:via-slate-900 dark:to-blue-950/20 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-none">
+                  <p className="text-xs font-black uppercase tracking-widest text-blue-700/80 dark:text-blue-400 mb-3">
+                    Validation Target
+                  </p>
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 flex items-center justify-center font-black text-sm shrink-0 border border-blue-200/80 dark:border-blue-700/50 shadow-sm">
+                      {(keyModalState.student?.firstname?.[0] || keyModalState.student?.name?.[0] || '?')}
+                      {(keyModalState.student?.lastname?.[0] || '')}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-black text-base text-slate-800 dark:text-white truncate">
+                        {keyModalState.student?.name || `${keyModalState.student?.firstname || ''} ${keyModalState.student?.lastname || ''}`.trim() || 'Student'}
+                      </p>
+                      <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
+                        Enter your secret key to proceed with this student.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2">
+                    Secret Key
+                  </label>
+                  <input
+                    type="password"
+                    value={keyInput}
+                    onChange={e => setKeyInput(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && handleKeySubmit()}
+                    className="w-full p-4 border-2 border-slate-200 dark:border-slate-700 focus:border-blue-500 dark:focus:border-blue-400 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-mono font-bold text-lg outline-none transition shadow-inner focus:ring-4 focus:ring-blue-500/15"
+                    placeholder="Enter your secret key..."
+                    autoFocus
+                  />
+                </div>
+
+                <div className="flex gap-3 pt-1">
+                  <button
+                    onClick={() => { setKeyModalState(null); keyModalState?.resolve(null); }}
+                    className="flex-1 py-3 text-slate-700 dark:text-white font-bold border border-slate-200 dark:border-slate-600 rounded-2xl bg-white dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors duration-150"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleKeySubmit}
+                    className="flex-1 py-3 text-white font-bold rounded-2xl shadow-lg shadow-blue-900/20 transition bg-blue-600 hover:bg-blue-700"
+                  >
+                    Confirm
+                  </button>
+                </div>
               </div>
             </div>
           </div>

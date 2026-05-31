@@ -1,10 +1,12 @@
 import React, { useState, useContext, useMemo, useEffect } from 'react';
 import { supabase } from '../../supabaseClient';
-import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon, LockIcon, KeyIcon } from '../../icons';
+import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon, LockIcon, KeyIcon, DownloadIcon, StudentsIcon, ClockIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import * as XLSX from 'xlsx';
 import { Card } from '../../components/Navigation';
 import { Modal, ModalPortal } from '../../components/Navigation';
+import { TablePagination } from '../../components/TablePagination';
+import { paginateList } from '../../utils/seedTestStudents';
 
 
 const SignatoryStudentsPage = () => {
@@ -20,6 +22,8 @@ const SignatoryStudentsPage = () => {
   const [activeCourseFilters, setActiveCourseFilters] = useState([]);
   const [activeYearFilters, setActiveYearFilters] = useState([]);
   const [activeDeptFilters, setActiveDeptFilters] = useState([]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 15;
 
   const toggleFilter = (setFn, currentArr, val) => {
     if (currentArr.includes(val)) setFn(currentArr.filter(i => i !== val));
@@ -144,6 +148,20 @@ const SignatoryStudentsPage = () => {
     }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || ''));
   }, [visibleStudents, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, departments]);
 
+  const pagination = useMemo(
+    () => paginateList(filtered, currentPage, itemsPerPage),
+    [filtered, currentPage, itemsPerPage]
+  );
+  const paginatedStudents = pagination.items;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters]);
+
+  useEffect(() => {
+    if (currentPage > pagination.totalPages) setCurrentPage(pagination.totalPages);
+  }, [currentPage, pagination.totalPages]);
+
   const toggleSelection = (id) => {
     if (selectedStudents.includes(id)) {
       setSelectedStudents(selectedStudents.filter(sid => sid !== id));
@@ -247,7 +265,7 @@ const SignatoryStudentsPage = () => {
       const studentsToApprove = filtered.filter(s => selectedStudents.includes(s.id));
       const withoutValidatorApproval = studentsToApprove.filter(s => !isValidatorApproved(s));
       if (withoutValidatorApproval.length > 0) {
-        showToast(`⚠️ ${withoutValidatorApproval.length} selected student(s) have not been approved by Validator yet. Only students with Validator approval can be approved by you.`, 'error');
+        showToast(`${withoutValidatorApproval.length} selected student(s) have not been approved by Validator yet. Only students with Validator approval can be approved by you.`, 'error');
         return;
       }
     }
@@ -292,7 +310,7 @@ const SignatoryStudentsPage = () => {
     if (officeHasValidator) {
       const withoutValidatorApproval = filtered.filter(s => !isValidatorApproved(s));
       if (withoutValidatorApproval.length > 0) {
-        showToast(`⚠️ ${withoutValidatorApproval.length} displayed student(s) have not been approved by Validator. Only students with Validator approval can be approved.`, 'error');
+        showToast(`${withoutValidatorApproval.length} displayed student(s) have not been approved by Validator. Only students with Validator approval can be approved.`, 'error');
         return;
       }
     }
@@ -318,7 +336,7 @@ const SignatoryStudentsPage = () => {
         if (!toUpdateIds.includes(s.id)) return s;
         return { ...s, office_clearances: { ...(s.office_clearances || {}), [data.key || effectiveOfficeKey]: 'Cleared' } };
       }));
-      showToast(`✅ Approved clearance for ${toUpdateIds.length} students!`);
+      showToast(`Approved clearance for ${toUpdateIds.length} students!`);
       if (logAction) logAction(currentUser, 'Bulk Approved All', `Office: ${office} | Approved ${toUpdateIds.length} students`);
     } else {
       showToast(data.message, 'error');
@@ -366,7 +384,7 @@ const SignatoryStudentsPage = () => {
 
     // If approving (going Pending → Cleared), check validator has approved first
     if (newStatus === 'Cleared' && officeHasValidator && !isValidatorApproved(student)) {
-      return showToast(`⚠️ ${student.name} must be approved by the Validator before you can clear them.`, 'error');
+      return showToast(`${student.name} must be approved by the Validator before you can clear them.`, 'error');
     }
 
     const enteredKey = await requestSecretKey(student);
@@ -403,7 +421,7 @@ const SignatoryStudentsPage = () => {
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <button onClick={exportToExcel} className="bg-emerald-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-emerald-700 transition shadow-md flex items-center gap-2 text-sm">
-            📊 Export Excel
+            <DownloadIcon className="w-4 h-4" /> Export Excel
           </button>
           {signingEnabled && (
             <>
@@ -536,7 +554,7 @@ const SignatoryStudentsPage = () => {
                  </tr>
                </thead>
               <tbody className="text-slate-700 dark:text-slate-300">
-                {filtered.map(s => (
+                {paginatedStudents.map(s => (
                   <tr key={s.id} className={`border-b dark:border-slate-700 transition ${selectedStudents.includes(s.id) ? 'bg-blue-50/50 dark:bg-blue-900/20' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}`}>
                     <td className="p-4">
                       <input type="checkbox" className="w-4 h-4 rounded border-slate-300 text-[#092B9C] focus:ring-[#092B9C] cursor-pointer" 
@@ -563,60 +581,128 @@ const SignatoryStudentsPage = () => {
                     })()}</td>}
                     <td className="p-4">{(() => {
                       const isSigned = getCurrentClearanceStatus(s) === 'Cleared';
-                       return <span className={`px-2 py-1 rounded text-xs font-black uppercase ${isSigned ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'}`}>{isSigned ? '✓ Signed' : 'Not Signed'}</span>;
+                       return (
+                         <span className={`inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-black uppercase ${isSigned ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'}`}>
+                           {isSigned ? <CheckCircleIcon className="w-3 h-3" /> : <ClockIcon className="w-3 h-3" />}
+                           {isSigned ? 'Signed' : 'Pending'}
+                         </span>
+                       );
                     })()}</td>
-                    <td className="p-4 text-center">{(() => {
-                      const isSigned = getCurrentClearanceStatus(s) === 'Cleared';
-                      const validatorApproved = isValidatorApproved(s);
-                      if (!signingEnabled) {
-                        return <button disabled className="bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-600 px-4 py-2 rounded-lg font-bold cursor-not-allowed shadow-inner transition whitespace-nowrap"><XCircleIcon className="w-4 h-4 inline-block mr-1 -mt-0.5" />Disabled By Admin</button>;
-                      }
-                      
-                      if (officeHasValidator && !validatorApproved && !isSigned) {
-                        return (
-                          <span className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400 font-bold text-xs" title="Student must be approved by Validator before signatory can approve.">
-                            <AlertTriangleIcon className="w-4 h-4 mr-1" /> Awaiting Validator Approval
-                          </span>
+                    <td className="p-4">
+                      <div className="flex items-center justify-center">{(() => {
+                        const isSigned = getCurrentClearanceStatus(s) === 'Cleared';
+                        const validatorApproved = isValidatorApproved(s);
+                        if (!signingEnabled) {
+                          return (
+                            <button
+                              disabled
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed border border-slate-200 dark:border-slate-700"
+                            >
+                              <LockIcon className="w-3.5 h-3.5 shrink-0" />
+                              Disabled
+                            </button>
+                          );
+                        }
+                        if (officeHasValidator && !validatorApproved && !isSigned) {
+                          return (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                              <AlertTriangleIcon className="w-3.5 h-3.5 shrink-0" />
+                              Await Validator
+                            </span>
+                          );
+                        }
+                        return isSigned ? (
+                          <button
+                            onClick={() => toggleClearance(s)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 hover:bg-rose-500/20 dark:hover:bg-rose-500/25 transition"
+                          >
+                            <XCircleIcon className="w-3.5 h-3.5 shrink-0" />
+                            Remove
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => toggleClearance(s)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 dark:hover:bg-emerald-500/25 transition"
+                          >
+                            <CheckCircleIcon className="w-3.5 h-3.5 shrink-0" />
+                            Approve
+                          </button>
                         );
-                      }
-                      return isSigned
-                        ? <button onClick={() => toggleClearance(s)} className="bg-rose-100 text-rose-800 px-3 py-2 rounded-lg font-bold hover:bg-rose-200 transition shadow-sm whitespace-nowrap">Remove Approval</button>
-                        : <button onClick={() => toggleClearance(s)} className="bg-emerald-100 text-emerald-800 px-3 py-2 rounded-lg font-bold hover:bg-emerald-200 transition shadow-sm whitespace-nowrap">Approve Clearance</button>;
-                    })()}</td>
+                      })()}</div>
+                    </td>
                   </tr>
                 ))}
-                {filtered.length === 0 && (<tr><td colSpan="8" className="p-8 text-center"><div className="flex flex-col items-center gap-2 text-slate-500"><span className="text-4xl">🎓</span><p className="font-bold text-slate-700 dark:text-slate-200">No students found</p>{isDeptSpecific && userDeptCode ? <p className="text-sm">No registered students matched department <span className="font-black text-indigo-600 dark:text-indigo-400">{currentUser?.dept_code}</span>. Make sure students are registered and assigned to the correct department.</p> : <p className="text-sm">No students match your current filters.</p>}</div></td></tr>)}
+                {filtered.length === 0 && (<tr><td colSpan="8" className="p-8 text-center"><div className="flex flex-col items-center gap-3 text-slate-500"><div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-500"><StudentsIcon className="w-7 h-7" /></div><p className="font-bold text-slate-700 dark:text-slate-200">No students found</p>{isDeptSpecific && userDeptCode ? <p className="text-sm">No registered students matched department <span className="font-black text-indigo-600 dark:text-indigo-400">{currentUser?.dept_code}</span>. Make sure students are registered and assigned to the correct department.</p> : <p className="text-sm">No students match your current filters.</p>}</div></td></tr>)}
               </tbody>
            </table>
          </div>
+         <TablePagination
+           currentPage={pagination.currentPage}
+           totalPages={pagination.totalPages}
+           totalItems={pagination.total}
+           startIndex={pagination.startIndex}
+           endIndex={pagination.endIndex}
+           onPageChange={setCurrentPage}
+         />
        </Card>
 
     {/* Secret Key Verification Modal */}
     {keyModalState && (
       <ModalPortal>
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.50)' }} className="flex items-center justify-center p-4 animate-fade-in">
-          <div className="w-full max-w-sm bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-[0_30px_60px_rgba(0,0,0,0.20)] border border-amber-200/50 dark:border-amber-800/50">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center shrink-0">
-                <KeyIcon className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+        <div className="flex items-center justify-center p-4 animate-fade-in bg-black/30 dark:bg-black/60 backdrop-blur-sm" style={{ position: 'fixed', inset: 0, zIndex: 9999 }}>
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-[0_32px_80px_rgba(0,0,0,0.28)] border border-slate-200/60 dark:border-slate-700/60 overflow-hidden">
+            <div className="bg-blue-600 px-6 pt-6 pb-5">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/20 flex items-center justify-center shrink-0 shadow-lg">
+                  <KeyIcon className="w-6 h-6 text-white" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-black text-white tracking-tight">Secret Key Required</h2>
+                  <p className="text-blue-100/90 text-sm font-medium mt-0.5">Enter your secret key to continue</p>
+                </div>
               </div>
-              <h2 className="text-xl font-black text-slate-800 dark:text-white">Secret Key Required</h2>
             </div>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 ml-13">
-              Enter your assigned secret key to {(keyModalState.student?.office_clearances?.[currentUser?.office] || 'Pending') === 'Pending' ? 'approve' : 'remove'} clearance for <span className="font-bold text-slate-700 dark:text-white">{keyModalState.student?.name}</span>.
-            </p>
-            <input
-              type="password"
-              placeholder="Enter your secret key..."
-              value={keyInput}
-              onChange={e => setKeyInput(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleKeySubmit()}
-              autoFocus
-              className="w-full p-3 mb-4 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500 font-mono tracking-widest"
-            />
-            <div className="flex gap-3">
-              <button onClick={() => { const s = keyModalState; setKeyModalState(null); s?.resolve(false); }} className="flex-1 py-2.5 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl hover:bg-slate-200 transition">Cancel</button>
-              <button onClick={handleKeySubmit} className="flex-1 py-2.5 bg-amber-500 text-white font-bold rounded-xl hover:bg-amber-600 transition shadow-md">Confirm</button>
+
+            <div className="p-6 space-y-5">
+              <div className="rounded-2xl border border-blue-200/70 dark:border-blue-800/40 bg-gradient-to-br from-blue-50 via-white to-blue-50 dark:from-blue-950/30 dark:via-slate-900 dark:to-blue-950/20 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-none">
+                <p className="text-xs font-black uppercase tracking-widest text-blue-700/80 dark:text-blue-400 mb-3">
+                  {(keyModalState.student?.office_clearances?.[currentUser?.office] || 'Pending') === 'Pending' ? 'Approve Clearance For' : 'Remove Clearance For'}
+                </p>
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 flex items-center justify-center font-black text-sm shrink-0 border border-blue-200/80 dark:border-blue-700/50 shadow-sm">
+                    {(keyModalState.student?.firstname?.[0] || keyModalState.student?.name?.[0] || '?')}
+                    {(keyModalState.student?.lastname?.[0] || '')}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-black text-base text-slate-800 dark:text-white truncate">
+                      {keyModalState.student?.name || `${keyModalState.student?.firstname || ''} ${keyModalState.student?.lastname || ''}`.trim()}
+                    </p>
+                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
+                      Enter your secret key to proceed with this student.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2">
+                  Secret Key
+                </label>
+                <input
+                  type="password"
+                  placeholder="Enter your secret key..."
+                  value={keyInput}
+                  onChange={e => setKeyInput(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && handleKeySubmit()}
+                  autoFocus
+                  className="w-full p-4 border-2 border-slate-200 dark:border-slate-700 focus:border-blue-500 dark:focus:border-blue-400 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-mono font-bold text-lg outline-none transition shadow-inner focus:ring-4 focus:ring-blue-500/15"
+                />
+              </div>
+
+              <div className="flex gap-3 pt-1">
+                <button onClick={() => { const s = keyModalState; setKeyModalState(null); s?.resolve(false); }} className="flex-1 py-3 text-slate-700 dark:text-white font-bold border border-slate-200 dark:border-slate-600 rounded-2xl bg-white dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors duration-150">Cancel</button>
+                <button onClick={handleKeySubmit} className="flex-1 py-3 text-white font-bold rounded-2xl shadow-lg shadow-blue-900/20 transition bg-blue-600 hover:bg-blue-700">Confirm</button>
+              </div>
             </div>
           </div>
         </div>

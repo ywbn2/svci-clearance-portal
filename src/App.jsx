@@ -64,6 +64,7 @@ const InnerAppRoutes = () => {
             <Routes>
               <Route path="/" element={<ValidatorDashboardPage />} />
               <Route path="/students" element={<ValidatorStudentsPage />} />
+              <Route path="/logs" element={<AuditLogsPage />} />
               <Route path="/profile" element={<StudentProfilePage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

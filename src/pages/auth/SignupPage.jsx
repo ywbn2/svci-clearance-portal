@@ -3,12 +3,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
+import { AuthPageSkeleton } from '../../components/Skeleton';
 import { YEAR_DAYS, computeExpirationDate } from '../../utils/helpers';
 import emailjs from '@emailjs/browser';
 import bcrypt from 'bcryptjs';
 
 const SignupPage = () => {
-  const { darkMode, courses, departments, students, setStudents, yearLevels, currentUser, eligibleStudents, offices } = useContext(AppContext);
+  const { darkMode, courses, departments, students, setStudents, yearLevels, currentUser, eligibleStudents, offices, isInitialized } = useContext(AppContext);
   const navigate = useNavigate();
 
   const [formData, setFormData] = useState({
@@ -191,6 +192,8 @@ const SignupPage = () => {
     setSuccess(true);
     setTimeout(() => navigate('/login'), 2500);
   };
+
+  if (!isInitialized) return <AuthPageSkeleton extended />;
 
   if (verificationStep) {
     return (

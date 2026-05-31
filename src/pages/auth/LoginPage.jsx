@@ -2,12 +2,13 @@ import React, { useState, useEffect, useContext } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
+import { AuthPageSkeleton } from '../../components/Skeleton';
 import { getAccountStatus } from '../../utils/helpers';
 import { supabase } from '../../supabaseClient';
 import bcrypt from 'bcryptjs';
 
 const LoginPage = () => {
-  const { adminUsers, signatories, validators, students, setCurrentUser, currentUser, darkMode } = useContext(AppContext);
+  const { adminUsers, signatories, validators, students, setCurrentUser, currentUser, darkMode, isInitialized } = useContext(AppContext);
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -72,11 +73,13 @@ const LoginPage = () => {
     setError("Invalid ID or password. Please check your credentials and try again.");
   };
 
+  if (!isInitialized) return <AuthPageSkeleton />;
+
   return (
     <div className={`min-h-screen flex items-center justify-center bg-slate-50/50 dark:bg-[#0a0f1c] p-4 transition-colors ${darkMode ? 'dark' : ''}`}>
       <Card className="w-full max-w-md shadow-[0_20px_50px_rgba(9,43,156,0.05)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.5)] border border-slate-200/50 dark:border-slate-800/50 relative overflow-hidden">
         <div className="text-center mb-8">
-          <h1 className="text-3xl font-black tracking-wider text-slate-800 dark:text-white">CLEARANCE<span className="text-[#092B9C] dark:text-blue-500">PORTAL</span></h1>
+          <h1 className="text-3xl font-black tracking-wider text-slate-800 dark:text-white">CLEARANCE <span className="text-[#092B9C] dark:text-blue-500">PORTAL</span></h1>
           <p className="text-slate-500 dark:text-slate-400 mt-2 font-medium">Log in to access your dashboard</p>
         </div>
         {error && <div className="bg-rose-100 text-rose-700 p-3 rounded-lg text-sm font-bold mb-4">{error}</div>}

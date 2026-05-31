@@ -4,6 +4,7 @@ import { Routes, Route, Navigate, useNavigate, useLocation, Link, Outlet } from 
 import { DashboardIcon, StudentsIcon, PenIcon, ShieldIcon, BookIcon, BuildingIcon, FileCheckIcon, FileTextIcon, SunIcon, MoonIcon, CheckCircleIcon, XCircleIcon, CalendarIcon, UserIcon, LockIcon, UsersIcon } from '../icons';
 import { AppContext } from '../context/AppContext';
 import logoImg from '../assets/logo.png';
+import { PageSkeleton } from './Skeleton';
 
 
 export const Card = React.memo(({ children, className = "" }) => (
@@ -17,9 +18,10 @@ Card.displayName = 'Card';
 // bypassing parent CSS transforms/filters that trap position:fixed elements.
 
 export const ModalPortal = ({ children }) => {
+  const { darkMode } = useContext(AppContext);
   if (typeof document === 'undefined') return null;
   return ReactDOM.createPortal(
-    <div style={{ position: 'fixed', inset: 0, zIndex: 9999 }}>
+    <div className={darkMode ? 'dark' : ''} style={{ position: 'fixed', inset: 0, zIndex: 9999 }}>
       {children}
     </div>,
     document.body
@@ -31,14 +33,14 @@ export const Modal = ({ isOpen, title, text, confirmText, onConfirm, onCancel, i
   return (
     <ModalPortal>
       <div
-        className="flex items-center justify-center p-4 animate-fade-in"
-        style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.30)', transition: 'opacity 0.2s ease' }}
+        className="flex items-center justify-center p-4 animate-fade-in bg-black/30 dark:bg-black/60"
+        style={{ position: 'fixed', inset: 0, transition: 'opacity 0.2s ease' }}
       >
         <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-[0_30px_60px_rgba(0,0,0,0.18)] border border-slate-200/50 dark:border-slate-800/50">
           <h2 className={`text-2xl font-black mb-2 ${isDanger ? 'text-rose-600 dark:text-rose-500' : 'text-slate-800 dark:text-white'}`}>{title}</h2>
           <p className="text-slate-600 dark:text-slate-400 mb-6">{text}</p>
           <div className="flex gap-4">
-            <button onClick={onCancel} className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold rounded-2xl hover:bg-slate-200 dark:hover:bg-slate-700 transition">Cancel</button>
+            <button onClick={onCancel} className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-white font-bold rounded-2xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors duration-150">Cancel</button>
             <button onClick={onConfirm} className={`flex-1 py-3 text-white font-bold rounded-2xl shadow-md transition ${isDanger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-[#092B9C] hover:bg-blue-800'}`}>{confirmText}</button>
           </div>
         </div>
@@ -72,6 +74,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
   ] : currentUser?.roleType === 'Validator' ? [
     { path: '/', icon: <DashboardIcon />, label: 'Dashboard' },
     { path: '/students', icon: <StudentsIcon />, label: 'Validate Students' },
+    { path: '/logs', icon: <FileTextIcon />, label: 'Audit Logs' },
     { path: '/profile', icon: <UserIcon />, label: 'Profile' },
   ] : [
     { path: '/', icon: <DashboardIcon />, label: 'Dashboard' },
@@ -219,16 +222,20 @@ export const Topbar = ({ onMenuToggle }) => {
 };
 
 export const ProtectedAdminLayout = ({ children }) => {
-  const { currentUser, darkMode } = useContext(AppContext);
+  const { currentUser, darkMode, isInitialized } = useContext(AppContext);
+  const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const isDashboard = location.pathname === '/';
   if (!currentUser) return <Navigate to="/login" replace />;
   return (
     <div className={`flex bg-slate-50/50 dark:bg-[#0a0f1c] h-screen text-slate-800 dark:text-slate-100 font-sans transition-colors duration-300 ${darkMode ? 'dark' : ''}`}>
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-      <div className="flex-1 flex flex-col h-screen overflow-hidden">
+      <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
         <Topbar onMenuToggle={() => setSidebarOpen(o => !o)} />
-        <main className="flex-1 overflow-y-auto p-4 md:p-8">
-          {children}
+        <main
+          className={`flex-1 min-h-0 p-4 md:p-8 ${isDashboard ? 'overflow-hidden' : 'overflow-y-auto'}`}
+        >
+          {!isInitialized ? <PageSkeleton /> : children}
         </main>
       </div>
     </div>
@@ -236,15 +243,15 @@ export const ProtectedAdminLayout = ({ children }) => {
 };
 
 export const StudentPortalLayout = () => {
-  const { darkMode } = useContext(AppContext);
+  const { darkMode, isInitialized } = useContext(AppContext);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   return (
     <div className={`flex bg-slate-50/50 dark:bg-[#0a0f1c] h-screen text-slate-800 dark:text-slate-100 font-sans transition-colors duration-300 ${darkMode ? 'dark' : ''}`}>
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-      <div className="flex-1 flex flex-col h-screen overflow-hidden">
+      <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
         <Topbar onMenuToggle={() => setSidebarOpen(o => !o)} />
         <main className="flex-1 overflow-y-auto p-4 md:p-8">
-          <Outlet />
+          {!isInitialized ? <PageSkeleton /> : <Outlet />}
         </main>
       </div>
     </div>

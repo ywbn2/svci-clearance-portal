@@ -1,35 +1,59 @@
-import React, { useState, useEffect, createContext, useRef } from 'react';
+import React, { useState, useEffect, createContext, useRef, useCallback } from 'react';
 import ReactDOM from 'react-dom';
 import { supabase } from '../supabaseClient';
 import { CheckCircleIcon, XCircleIcon } from '../icons';
 import { getAccountStatus } from '../utils/helpers';
+
+const mapDepartmentsFromDb = (dData = [], dcData = []) =>
+  dData.map(d => ({
+    id: d.id,
+    name: d.name,
+    code: d.code,
+    assignedCourses: dcData.filter(dc => dc.department_id === d.id).map(dc => dc.course_name),
+  }));
+
+const normalizeEligibleRow = (row) => {
+  if (!row || typeof row !== 'object') return null;
+  const school_id = String(row.school_id ?? row.schoolId ?? '').trim();
+  if (!school_id) return null;
+  return {
+    school_id,
+    firstname: String(row.firstname ?? row.first_name ?? row.firstName ?? '').trim(),
+    lastname: String(row.lastname ?? row.last_name ?? row.lastName ?? '').trim(),
+  };
+};
+
+export const normalizeEligibleList = (rows) =>
+  (Array.isArray(rows) ? rows : [])
+    .map(normalizeEligibleRow)
+    .filter(Boolean);
 
 // Context must be exported from its own scope to avoid fast refresh issues
 // eslint-disable-next-line react-refresh/only-export-components
 export const AppContext = createContext();
 
 // ── Internal Modal (kept here to avoid circular import with Navigation.jsx) ──
-const ModalPortal = ({ children }) => {
+const ModalPortal = ({ children, isDark = false }) => {
   if (typeof document === 'undefined') return null;
   return ReactDOM.createPortal(
-    <div style={{ position: 'fixed', inset: 0, zIndex: 9999 }}>{children}</div>,
+    <div className={isDark ? 'dark' : ''} style={{ position: 'fixed', inset: 0, zIndex: 9999 }}>{children}</div>,
     document.body
   );
 };
 
-const Modal = ({ isOpen, title, text, confirmText, onConfirm, onCancel, isDanger }) => {
+const Modal = ({ isOpen, title, text, confirmText, onConfirm, onCancel, isDanger, isDark = false }) => {
   if (!isOpen) return null;
   return (
-    <ModalPortal>
+    <ModalPortal isDark={isDark}>
       <div
-        className="flex items-center justify-center p-4 animate-fade-in"
-        style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.30)', transition: 'opacity 0.2s ease' }}
+        className="flex items-center justify-center p-4 animate-fade-in bg-black/30 dark:bg-black/60"
+        style={{ position: 'fixed', inset: 0, transition: 'opacity 0.2s ease' }}
       >
         <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-[0_30px_60px_rgba(0,0,0,0.18)] border border-slate-200/50 dark:border-slate-800/50">
           <h2 className={`text-2xl font-black mb-2 ${isDanger ? 'text-rose-600 dark:text-rose-500' : 'text-slate-800 dark:text-white'}`}>{title}</h2>
           <p className="text-slate-600 dark:text-slate-400 mb-6">{text}</p>
           <div className="flex gap-4">
-            <button onClick={onCancel} className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold rounded-2xl hover:bg-slate-200 dark:hover:bg-slate-700 transition">Cancel</button>
+            <button onClick={onCancel} className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-white font-bold rounded-2xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors duration-150">Cancel</button>
             <button onClick={onConfirm} className={`flex-1 py-3 text-white font-bold rounded-2xl shadow-md transition ${isDanger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-[#092B9C] hover:bg-blue-800'}`}>{confirmText}</button>
           </div>
         </div>
@@ -41,9 +65,25 @@ const Modal = ({ isOpen, title, text, confirmText, onConfirm, onCancel, isDanger
 
 // ── Expiration helpers ──────────────────────────────────────────
 
+const DARK_MODE_KEY = 'portal_dark_mode';
+
+const readStoredDarkMode = () => {
+  if (typeof window === 'undefined') return false;
+  return localStorage.getItem(DARK_MODE_KEY) === 'true';
+};
+
+const applyDarkModeToDocument = (isDark) => {
+  if (typeof document === 'undefined') return;
+  document.documentElement.classList.toggle('dark', isDark);
+};
+
 export const AppProvider = ({ children }) => {
   // All state declarations BEFORE any useEffect
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode, setDarkMode] = useState(() => {
+    const isDark = readStoredDarkMode();
+    applyDarkModeToDocument(isDark);
+    return isDark;
+  });
   const [signingEnabled, setSigningEnabled] = useState(true);
   const [isInitialized, setIsInitialized] = useState(false);
 
@@ -125,6 +165,11 @@ export const AppProvider = ({ children }) => {
       }, 450); 
     }, 3000);
   };
+
+  useEffect(() => {
+    localStorage.setItem(DARK_MODE_KEY, String(darkMode));
+    applyDarkModeToDocument(darkMode);
+  }, [darkMode]);
 
   // Settings fetch effect
   useEffect(() => {
@@ -354,20 +399,25 @@ export const AppProvider = ({ children }) => {
           console.error('[AppContext] validators promise rejected:', valRes.reason);
         }
         if (cRes.status === 'fulfilled' && !cRes.value.error) setCourses(cRes.value.data);
-        
-        if (dRes.status === 'fulfilled' && !dRes.value.error && dcRes.status === 'fulfilled' && !dcRes.value.error) {
-          const dData = dRes.value.data;
-          const dcData = dcRes.value.data;
-          setDepartments(dData.map(d => ({
-            id: d.id, name: d.name, code: d.code,
-            assignedCourses: dcData.filter(dc => dc.department_id === d.id).map(dc => dc.course_name)
-          })));
+
+        const dData = dRes.status === 'fulfilled' && !dRes.value.error ? (dRes.value.data || []) : [];
+        const dcData = dcRes.status === 'fulfilled' && !dcRes.value.error ? (dcRes.value.data || []) : [];
+        if (dRes.status === 'fulfilled' && !dRes.value.error) {
+          setDepartments(mapDepartmentsFromDb(dData, dcData));
+        } else if (dRes.status === 'fulfilled' && dRes.value.error) {
+          console.error('[AppContext] departments fetch error:', dRes.value.error.message);
+        }
+        if (dcRes.status === 'fulfilled' && dcRes.value.error) {
+          console.warn('[AppContext] department_courses fetch error:', dcRes.value.error.message);
         }
 
         if (reqRes.status === 'fulfilled' && !reqRes.value.error) setRequirements(reqRes.value.data);
         if (eligRes.status === 'fulfilled' && !eligRes.value.error) {
-          setEligibleStudents(eligRes.value.data);
-          eligibleTableExists.current = true;
+          const normalized = normalizeEligibleList(eligRes.value.data);
+          setEligibleStudents(normalized);
+          eligibleTableExists.current = normalized.length > 0;
+        } else if (eligRes.status === 'fulfilled' && eligRes.value.error) {
+          console.error('[AppContext] eligible_students fetch error:', eligRes.value.error.message);
         }
         setIsInitialized(true);
       } catch (error) {
@@ -493,16 +543,15 @@ export const AppProvider = ({ children }) => {
     const refreshDepartmentsWithDebounce = () => {
       if (deptRefreshTimeout.current) clearTimeout(deptRefreshTimeout.current);
       deptRefreshTimeout.current = setTimeout(async () => {
-        const [{ data: dData }, { data: dcData }] = await Promise.all([
+        const [{ data: dData, error: dErr }, { data: dcData, error: dcErr }] = await Promise.all([
           supabase.from('departments').select('*'),
-          supabase.from('department_courses').select('*')
+          supabase.from('department_courses').select('*'),
         ]);
-        if (dData && dcData) {
-          setDepartments(dData.map(d => ({
-            id: d.id, name: d.name, code: d.code,
-            assignedCourses: dcData.filter(dc => dc.department_id === d.id).map(dc => dc.course_name)
-          })));
+        if (dErr) {
+          console.error('[AppContext] refreshDepartments:', dErr.message);
+          return;
         }
+        setDepartments(mapDepartmentsFromDb(dData || [], dcErr ? [] : (dcData || [])));
       }, 300);
     };
 
@@ -558,6 +607,28 @@ export const AppProvider = ({ children }) => {
   // triggerGlobalSync kept for backward compatibility — no longer the primary mechanism
   const triggerGlobalSync = () => {};
 
+  const refreshDepartments = useCallback(async () => {
+    const [{ data: dData, error: dErr }, { data: dcData, error: dcErr }] = await Promise.all([
+      supabase.from('departments').select('*'),
+      supabase.from('department_courses').select('*'),
+    ]);
+    if (dErr) return { error: dErr };
+    setDepartments(mapDepartmentsFromDb(dData || [], dcErr ? [] : (dcData || [])));
+    return { error: dcErr || null };
+  }, []);
+
+  const refreshEligibleStudents = useCallback(async () => {
+    const { data, error } = await supabase.from('eligible_students').select('*');
+    if (error) {
+      console.error('[AppContext] refreshEligibleStudents:', error.message);
+      return { data: [], error };
+    }
+    const normalized = normalizeEligibleList(data);
+    setEligibleStudents(normalized);
+    eligibleTableExists.current = normalized.length > 0;
+    return { data: normalized, error: null };
+  }, []);
+
   // Helper: Check if an office is locked based on dependencies
   const isOfficeLocked = (office, clearances = {}) => {
     if (!officeDependencies || !officeDependencies[office]) return false;
@@ -584,22 +655,15 @@ export const AppProvider = ({ children }) => {
       courses, setCourses, departments, setDepartments, yearLevels, setYearLevels, students, setStudents,
       offices, setOffices, officeCategories, setOfficeCategories, officeDependencies, setOfficeDependencies, signatories, setSignatories, validators, setValidators, requirements, setRequirements,
       adminUsers, setAdminUsers, eligibleStudents, setEligibleStudents, currentUser, setCurrentUser,
-      toast, showToast, triggerGlobalSync, showConfirm, logAction, isOfficeLocked, getOfficeDependencyList
+      isInitialized,
+      toast, showToast, triggerGlobalSync, refreshDepartments, refreshEligibleStudents, showConfirm, logAction, isOfficeLocked, getOfficeDependencyList
     }}>
       <div className={`${darkMode ? 'dark' : ''} min-h-screen transition-colors duration-300 relative bg-white dark:bg-slate-950`}>
-        {!isInitialized ? (
-          <div className="flex items-center justify-center min-h-screen bg-white dark:bg-slate-950">
-            <div className="text-center">
-              <div className="w-12 h-12 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin mx-auto mb-4"></div>
-              <p className="text-gray-600 dark:text-gray-400">Loading...</p>
-            </div>
-          </div>
-        ) : (
-          children
-        )}
+        {children}
         {confirmDialog && (
           <Modal 
-             isOpen={true} 
+             isOpen={true}
+             isDark={darkMode}
              title={confirmDialog.title} 
              text={confirmDialog.message} 
              confirmText="Yes, Proceed" 
@@ -609,9 +673,41 @@ export const AppProvider = ({ children }) => {
           />
         )}
         {toast && (
-          <div className={`fixed bottom-6 right-6 z-[9999] px-6 py-4 rounded-xl shadow-2xl border flex items-center gap-3 ${isExiting ? 'animate-toast-out' : 'animate-toast'} ${toast.type === 'success' ? 'bg-emerald-100 border-emerald-300 text-emerald-800 dark:bg-emerald-900/90 dark:border-emerald-700 dark:text-emerald-100' : 'bg-rose-100 border-rose-300 text-rose-800 dark:bg-rose-900/90 dark:border-rose-700 dark:text-rose-100'}`}>
-            {toast.type === 'success' ? <CheckCircleIcon className="w-6 h-6" /> : <XCircleIcon className="w-6 h-6" />}
-            <span className="font-bold text-sm">{toast.message}</span>
+          <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[9999] pointer-events-none w-full max-w-md px-4 flex justify-center">
+            <div
+              className={`pointer-events-auto relative w-full overflow-hidden rounded-2xl border backdrop-blur-md flex items-center gap-3 px-5 py-4 shadow-2xl ${
+                isExiting ? 'animate-toast-out' : 'animate-toast'
+              } ${
+                toast.type === 'success'
+                  ? 'bg-emerald-50/95 border-emerald-300/80 text-emerald-900 shadow-emerald-500/20 dark:bg-emerald-950/90 dark:border-emerald-600/60 dark:text-emerald-50 dark:shadow-emerald-500/10'
+                  : 'bg-rose-50/95 border-rose-300/80 text-rose-900 shadow-rose-500/20 dark:bg-rose-950/90 dark:border-rose-600/60 dark:text-rose-50 dark:shadow-rose-500/10'
+              }`}
+            >
+              <div
+                className={`absolute inset-0 pointer-events-none animate-toast-shimmer ${
+                  toast.type === 'success'
+                    ? 'bg-gradient-to-r from-transparent via-emerald-200/40 to-transparent dark:via-emerald-400/10'
+                    : 'bg-gradient-to-r from-transparent via-rose-200/40 to-transparent dark:via-rose-400/10'
+                }`}
+              />
+              <div
+                className={`relative shrink-0 w-10 h-10 rounded-xl flex items-center justify-center animate-toast-icon ${
+                  toast.type === 'success'
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300'
+                    : 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/20 dark:text-rose-300'
+                }`}
+              >
+                {toast.type === 'success' ? <CheckCircleIcon className="w-6 h-6" /> : <XCircleIcon className="w-6 h-6" />}
+              </div>
+              <span className="relative font-bold text-sm leading-snug pr-1">{toast.message}</span>
+              <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/5 dark:bg-white/5">
+                <div
+                  className={`h-full ${toast.type === 'success' ? 'bg-emerald-500' : 'bg-rose-500'} ${
+                    isExiting ? 'w-0' : 'animate-toast-progress'
+                  }`}
+                />
+              </div>
+            </div>
           </div>
         )}
       </div>

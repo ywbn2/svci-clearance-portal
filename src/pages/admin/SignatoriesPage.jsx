@@ -8,6 +8,22 @@ import { Modal, ModalPortal } from '../../components/Navigation';
 import { getScopedOfficeName } from '../../utils/helpers';
 import bcrypt from 'bcryptjs';
 
+const normDeptCode = (code) => (code || '').trim().toUpperCase();
+
+const isGlobalSignatoryRole = (role) => role === 'Staff' || role === 'Admin';
+
+const normalizeSignatoryRole = (role) => (role === 'Admin' ? 'Staff' : (role || 'Staff'));
+
+const signatoryHasSlot = (signatories, { role, deptCode, office, excludeId, isDeptSpecific }) =>
+  signatories.some(s => {
+    if (s.id === excludeId) return false;
+    if (role === 'Validator') return s.office === office && s.role === 'Validator';
+    if (s.role === 'Validator') return false;
+    if (role === 'Dept. Dean') return s.role === 'Dept. Dean' && normDeptCode(s.dept_code) === normDeptCode(deptCode);
+    if (isDeptSpecific) return s.office === office && normDeptCode(s.dept_code) === normDeptCode(deptCode);
+    return s.office === office;
+  });
+
 const SignatoriesPage = () => {
   const { offices, setOffices, officeCategories, setOfficeCategories, signatories, setSignatories, departments, students, setStudents, requirements, setRequirements, showToast, showConfirm, logAction, currentUser, adminUsers, validators } = useContext(AppContext);
   const [showAddOffice, setShowAddOffice] = useState(false);
@@ -223,7 +239,7 @@ const SignatoriesPage = () => {
     if (role === 'Dept. Treasurer') return "Department Treasurer";
     if (role === 'Dept. Governor') return "Department Governor";
     if (role === 'Dept. Adviser') return "Department Adviser";
-    return fallbackOffice; // Admin or Staff: keep whatever was selected
+    return fallbackOffice; // Staff: keep whatever was selected
   };
 
   const handleOpenSigModal = (sig = null, defaultRole = 'Dept. Dean') => {
@@ -232,7 +248,7 @@ const SignatoriesPage = () => {
       setEditingSigId(sig.id);
       // Always enforce the correct office for dept-scoped roles
       const resolvedOffice = getCorrectOfficeForRole(sig.role, sig.office || '');
-      setSigFormData({ email: sig.email, password: '', office: resolvedOffice, secret_key: '', role: sig.role || 'Staff', dept_code: sig.dept_code || '' });
+      setSigFormData({ email: sig.email, password: '', office: resolvedOffice, secret_key: '', role: normalizeSignatoryRole(sig.role), dept_code: sig.dept_code || '' });
     } else {
       setEditingSigId(null);
       let defaultOffice = '';
@@ -284,26 +300,12 @@ const SignatoriesPage = () => {
       // When editing, the signatory already legitimately owns their slot,
       // so we must skip these checks to allow password/key/email edits.
       if (!isEdit) {
-        const isSlotTakenByValidator = isDeptRole && validators.some(v => {
-          if (sigFormData.role === 'Dept. Dean') return v.role === 'Dept. Dean' && v.dept_code === sigFormData.dept_code;
-          if (isDeptSpecific) return v.office === resolvedOffice && v.dept_code === sigFormData.dept_code;
-          return false;
-        });
-
-        const isOfficeTaken = isSlotTakenByValidator || signatories.some(s => {
-          if (s.id === editingSigId) return false;
-          if (sigFormData.role === 'Validator') {
-            return s.office === resolvedOffice && s.role === 'Validator';
-          }
-          if (s.role === 'Validator') return false;
-
-          if (sigFormData.role === 'Dept. Dean') {
-            return s.role === 'Dept. Dean' && s.dept_code === sigFormData.dept_code;
-          }
-          if (isDeptSpecific) {
-            return s.office === resolvedOffice && s.dept_code === sigFormData.dept_code;
-          }
-          return s.office === resolvedOffice;
+        const isOfficeTaken = signatoryHasSlot(signatories, {
+          role: sigFormData.role,
+          deptCode: sigFormData.dept_code,
+          office: resolvedOffice,
+          excludeId: editingSigId,
+          isDeptSpecific,
         });
         if (isOfficeTaken) {
           return showToast(
@@ -592,7 +594,7 @@ const SignatoriesPage = () => {
                         <td className="p-4">
                           <div className="flex flex-col items-start gap-1">
                             <span className={`py-1 px-2 rounded-md text-xs font-bold ${sig.role === 'Dept. Dean' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' : sig.role === 'Validator' ? 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400' : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'}`}>
-                              {sig.role || 'Staff'}
+                              {normalizeSignatoryRole(sig.role)}
                             </span>
                             {['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(sig.role) ? (
                               sig.dept_code ? (
@@ -694,7 +696,7 @@ const SignatoriesPage = () => {
                     <option value="Dept. Adviser" className="font-bold text-slate-800 dark:text-white bg-white dark:bg-slate-900">Dept. Adviser</option>
                   </optgroup>
                   <optgroup label="Global Roles" className="font-black text-slate-500 bg-slate-100 dark:bg-slate-800">
-                    <option value="Admin" className="font-bold text-slate-800 dark:text-white bg-white dark:bg-slate-900">Admin</option>
+                    <option value="Staff" className="font-bold text-slate-800 dark:text-white bg-white dark:bg-slate-900">Staff</option>
                   </optgroup>
                 </select>
               </div>
@@ -718,12 +720,12 @@ const SignatoriesPage = () => {
                     const assignedSigs = signatories.filter(s => s.office === o);
                     const isDeptRole = ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser', 'SSG Treasurer', 'SSG President', 'SSG Adviser'].includes(sigFormData.role);
                     const isDepartmentalOffice = o.startsWith('Dept. ') || o.includes("Dean's Office") || o.startsWith('SSG ');
-                    const roleMismatch = (sigFormData.role === 'Admin' && isDepartmentalOffice) || (isDeptRole && !isDepartmentalOffice);
+                    const roleMismatch = (isGlobalSignatoryRole(sigFormData.role) && isDepartmentalOffice) || (isDeptRole && !isDepartmentalOffice);
                     const isTakenGlobally = !isDeptRole && assignedSigs.length > 0 && !assignedSigs.some(s => s.id === editingSigId);
                     const isDisabled = roleMismatch || isTakenGlobally;
                     
                     let statusTitle = '';
-                    if (roleMismatch) statusTitle = sigFormData.role === 'Admin' ? '(Dept-Scoped Only)' : '(Global Office Only)';
+                    if (roleMismatch) statusTitle = isGlobalSignatoryRole(sigFormData.role) ? '(Dept-Scoped Only)' : '(Global Office Only)';
                     else if (isTakenGlobally) statusTitle = `(Assigned to ${assignedSigs[0].name})`;
 
                     return (
@@ -740,12 +742,12 @@ const SignatoriesPage = () => {
                     const assignedSigs = signatories.filter(s => s.office === o);
                     const isDeptRole = ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser', 'SSG Treasurer', 'SSG President', 'SSG Adviser'].includes(sigFormData.role);
                     const isDepartmentalOffice = o.startsWith('Dept. ') || o.includes("Dean's Office") || o.startsWith('SSG ');
-                    const roleMismatch = (sigFormData.role === 'Admin' && isDepartmentalOffice) || (isDeptRole && !isDepartmentalOffice);
+                    const roleMismatch = (isGlobalSignatoryRole(sigFormData.role) && isDepartmentalOffice) || (isDeptRole && !isDepartmentalOffice);
                     const isTakenGlobally = !isDeptRole && assignedSigs.length > 0 && !assignedSigs.some(s => s.id === editingSigId);
                     const isDisabled = roleMismatch || isTakenGlobally;
                     
                     let statusTitle = '';
-                    if (roleMismatch) statusTitle = sigFormData.role === 'Admin' ? '(Dept-Scoped Only)' : '(Global Office Only)';
+                    if (roleMismatch) statusTitle = isGlobalSignatoryRole(sigFormData.role) ? '(Dept-Scoped Only)' : '(Global Office Only)';
                     else if (isTakenGlobally) statusTitle = `(Assigned to ${assignedSigs[0].name})`;
 
                     return (
@@ -762,22 +764,27 @@ const SignatoriesPage = () => {
               {(['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(sigFormData.role)) && (
                 <div className="bg-emerald-50 dark:bg-emerald-900/10 border border-emerald-200 dark:border-emerald-700 rounded-xl p-4 space-y-2 animate-fade-in">
                   <label className="block text-sm font-black text-emerald-700 dark:text-emerald-400">Assign to Department <span className="text-rose-500">*</span></label>
-                  <p className="text-xs text-emerald-600 dark:text-emerald-500">This account will only see and process requests from students within this department.</p>
+                  <p className="text-xs text-emerald-600 dark:text-emerald-500">
+                    Signatories and validators can share the same department. Only one signatory account per role per department is allowed.
+                  </p>
                   <select value={sigFormData.dept_code} onChange={e => setSigFormData({...sigFormData, dept_code: e.target.value})} className="w-full p-3 border border-emerald-300 dark:border-emerald-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
                     <option value="" disabled>Select Department</option>
                     {departments.map(d => {
-                      // Check if this role+dept slot is already taken (in signatories OR validators), excluding the account being edited
-                      const isTaken = signatories.some(s =>
+                      const signatoryTaken = signatories.some(s =>
                         s.id !== editingSigId &&
                         s.role === sigFormData.role &&
-                        s.dept_code === d.code
-                      ) || validators.some(v =>
-                        v.role === sigFormData.role &&
-                        v.dept_code === d.code
+                        normDeptCode(s.dept_code) === normDeptCode(d.code)
                       );
+                      const validatorAssigned = validators.some(v =>
+                        v.role === sigFormData.role &&
+                        normDeptCode(v.dept_code) === normDeptCode(d.code)
+                      );
+                      let suffix = '';
+                      if (signatoryTaken) suffix = ' — Signatory already assigned';
+                      else if (validatorAssigned) suffix = ' — Validator also assigned';
                       return (
-                        <option key={d.id} value={d.code} disabled={isTaken} className={isTaken ? 'text-slate-400 italic' : ''}>
-                          {d.name} ({d.code}){isTaken ? ' — Slot Taken' : ''}
+                        <option key={d.id} value={d.code} disabled={signatoryTaken} className={signatoryTaken ? 'text-slate-400 italic' : ''}>
+                          {d.name} ({d.code}){suffix}
                         </option>
                       );
                     })}

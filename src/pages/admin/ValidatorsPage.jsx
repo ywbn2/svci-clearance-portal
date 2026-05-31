@@ -19,6 +19,15 @@ const getAutoOfficeForRole = (role) => {
   return null; // global roles: user picks office manually
 };
 
+const normDeptCode = (code) => (code || '').trim().toUpperCase();
+
+const validatorHasSlot = (validators, { role, deptCode, excludeId }) =>
+  validators.some(v =>
+    v.id !== excludeId &&
+    v.role === role &&
+    normDeptCode(v.dept_code) === normDeptCode(deptCode)
+  );
+
 const ValidatorsPage = () => {
   const { adminUsers, validators, setValidators, showToast, showConfirm, logAction, currentUser, offices, officeCategories, departments, signatories, students } = useContext(AppContext);
 
@@ -89,14 +98,11 @@ const ValidatorsPage = () => {
       return showToast(`The email '${email}' is already registered in the system!`, "error");
     }
 
-    // ── Enforce 1-per-dept-per-role uniqueness for validators ──
+    // ── Enforce 1-per-dept-per-role uniqueness for validators only ──
     if (DEPT_SCOPED_ROLES.includes(role) && dept_code) {
-      const slotTakenByValidator = validators.some(v =>
-        v.id !== editingId && v.role === role && v.dept_code === dept_code
-      );
-      if (slotTakenByValidator) {
+      if (validatorHasSlot(validators, { role, deptCode: dept_code, excludeId: editingId })) {
         return showToast(
-          `The ${role} slot for the ${dept_code} department is already assigned to a validator! Each department can only have one validator with the ${role} role.`,
+          `A validator with the ${role} role is already assigned to ${dept_code}. Choose a different role or department, or edit the existing validator account.`,
           "error"
         );
       }
@@ -337,7 +343,9 @@ const ValidatorsPage = () => {
                     <label className="block text-sm font-black text-emerald-700 dark:text-emerald-400">
                       Assign to Department <span className="text-rose-500">*</span>
                     </label>
-                    <p className="text-xs text-emerald-600 dark:text-emerald-500">This account will only see and process requests from students within this department.</p>
+                    <p className="text-xs text-emerald-600 dark:text-emerald-500">
+                      Validators and signatories can share the same department (e.g. both CSD). Only one validator account per role per department is allowed.
+                    </p>
                     <select
                       value={formData.dept_code}
                       onChange={e => setFormData({ ...formData, dept_code: e.target.value })}
@@ -345,15 +353,21 @@ const ValidatorsPage = () => {
                     >
                       <option value="">Select Department</option>
                       {departments.map(d => {
-                        // Disable departments where this role slot is already taken (by validator OR signatory)
-                        const isTaken = validators.some(v =>
-                          v.id !== editingId && v.role === formData.role && v.dept_code === d.code
-                        ) || signatories.some(s =>
-                          s.role === formData.role && s.dept_code === d.code
+                        const validatorTaken = validatorHasSlot(validators, {
+                          role: formData.role,
+                          deptCode: d.code,
+                          excludeId: editingId,
+                        });
+                        const signatoryAssigned = signatories.some(s =>
+                          s.role === formData.role &&
+                          normDeptCode(s.dept_code) === normDeptCode(d.code)
                         );
+                        let suffix = '';
+                        if (validatorTaken) suffix = ' — Validator already assigned';
+                        else if (signatoryAssigned) suffix = ' — Signatory also assigned';
                         return (
-                          <option key={d.id} value={d.code} disabled={isTaken} className={isTaken ? 'text-slate-400 italic' : ''}>
-                            {d.name} ({d.code}){isTaken ? ' — Slot Taken' : ''}
+                          <option key={d.id} value={d.code}>
+                            {d.name} ({d.code}){suffix}
                           </option>
                         );
                       })}

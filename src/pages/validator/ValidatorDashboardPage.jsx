@@ -5,40 +5,50 @@ import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
 import { getScopedOfficeName } from '../../utils/helpers';
 
+const normalizeOfficeName = (office) => {
+  if (!office) return '';
+  return office
+    .replace(/^Department /, 'Dept. ')
+    .replace(/^Dept\.? /, 'Dept. ')
+    .trim();
+};
+
 const ValidatorDashboardPage = () => {
-  const { currentUser, students, signingEnabled, departments } = useContext(AppContext);
+  const { currentUser, students, signingEnabled, departments, validators } = useContext(AppContext);
   const navigate = useNavigate();
 
-  const isDeptSpecific = ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(currentUser?.role);
-  const actualDeptCode = currentUser?.dept_code || '';
-  const userDeptCode = (actualDeptCode || '').trim().toLowerCase();
-  
+  const rawSessionOffice = currentUser?.office || '';
+  const liveValidatorRecord = validators?.find(v => v.id === currentUser?.id);
+  const office = liveValidatorRecord?.office || rawSessionOffice;
+  const legacyOffice = normalizeOfficeName(rawSessionOffice);
+
+  const actualDeptCode = (currentUser?.dept_code || '').trim();
+  const isDeptSpecific = !!actualDeptCode;
+  const userDeptCode = actualDeptCode.toLowerCase();
+
   const targetDept = departments.find(d => (d.code || '').toLowerCase() === userDeptCode);
   const userDeptName = (targetDept?.name || '').trim().toLowerCase();
   const assignedCourses = targetDept?.assignedCourses || [];
 
-  const visibleStudents = isDeptSpecific && userDeptCode
+  const visibleStudents = isDeptSpecific
     ? students.filter(s => {
-        const sDeptCode = (s.department || '').trim().toLowerCase();
-        const sDeptName = (s.dept || '').trim().toLowerCase();
-        const matchesCode = sDeptCode === userDeptCode;
-        const matchesName = sDeptName !== '' && sDeptName === userDeptName;
-        const matchesCourse = assignedCourses.includes(s.course);
-        return matchesCode || matchesName || matchesCourse;
+        const studentDept = (s.dept || '').trim().toLowerCase();
+        if (studentDept === userDeptCode) return true;
+        if (userDeptName && studentDept === userDeptName) return true;
+        if (assignedCourses.length > 0 && assignedCourses.includes(s.course)) return true;
+        return false;
       })
     : students;
 
-  const office = currentUser?.office;
+  const getValidationStatus = (s) =>
+    s.requirement_approvals?.[office] ||
+    s.requirement_approvals?.[rawSessionOffice] ||
+    s.requirement_approvals?.[legacyOffice] ||
+    'Pending';
 
-  const pendingStudents = visibleStudents.filter(s => {
-    const reqStatus = s.requirement_approvals?.[office] || 'Pending';
-    return reqStatus === 'Pending';
-  });
+  const pendingStudents = visibleStudents.filter(s => getValidationStatus(s) === 'Pending');
 
-  const approvedStudents = visibleStudents.filter(s => {
-    const reqStatus = s.requirement_approvals?.[office];
-    return reqStatus === 'Approved';
-  });
+  const approvedStudents = visibleStudents.filter(s => getValidationStatus(s) === 'Approved');
 
   const pendingValidations = pendingStudents.length;
   const approvedValidations = approvedStudents.length;

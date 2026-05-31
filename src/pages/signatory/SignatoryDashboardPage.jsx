@@ -7,32 +7,34 @@ import { getScopedOfficeName } from '../../utils/helpers';
 
 const SignatoryDashboardPage = () => {
   const { currentUser, students, signingEnabled, departments } = useContext(AppContext);
-  const isDeptSpecific = ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(currentUser?.role) || ['Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(currentUser?.office);
-  const userDeptCode = (currentUser?.dept_code || '').trim().toLowerCase();
-  
+
+  const actualDeptCode = (currentUser?.dept_code || '').trim();
+  const isDeptSpecific = !!actualDeptCode;
+  const userDeptCode = actualDeptCode.toLowerCase();
+
   const targetDept = departments.find(d => (d.code || '').toLowerCase() === userDeptCode);
   const userDeptName = (targetDept?.name || '').trim().toLowerCase();
   const assignedCourses = targetDept?.assignedCourses || [];
-  
-  const visibleStudents = isDeptSpecific && userDeptCode 
+
+  const visibleStudents = isDeptSpecific
     ? students.filter(s => {
-        const sDeptCode = (s.department || '').trim().toLowerCase();
-        const sDeptName = (s.dept || '').trim().toLowerCase();
-        const matchesCode = sDeptCode === userDeptCode;
-        const matchesName = sDeptName !== '' && sDeptName === userDeptName;
-        const matchesCourse = assignedCourses.includes(s.course);
-        return matchesCode || matchesName || matchesCourse;
+        const studentDept = (s.dept || '').trim().toLowerCase();
+        if (studentDept === userDeptCode) return true;
+        if (userDeptName && studentDept === userDeptName) return true;
+        if (assignedCourses.length > 0 && assignedCourses.includes(s.course)) return true;
+        return false;
       })
     : students;
 
+  const effectiveOfficeKey = actualDeptCode
+    ? `${actualDeptCode} ${currentUser?.office || ''}`
+    : (currentUser?.office || '');
+
   const getClearanceStatus = (s) => {
+    const clears = s.office_clearances || {};
+    if (clears[effectiveOfficeKey] !== undefined) return clears[effectiveOfficeKey];
     const rawKey = currentUser?.office;
-    if (!rawKey) return 'Pending';
-    if (s.office_clearances?.[rawKey]) return s.office_clearances[rawKey];
-    if (currentUser?.dept_code) {
-      const scopedKey = `${currentUser.dept_code} ${rawKey}`;
-      if (s.office_clearances?.[scopedKey]) return s.office_clearances[scopedKey];
-    }
+    if (rawKey && clears[rawKey] !== undefined) return clears[rawKey];
     return 'Pending';
   };
     
@@ -67,12 +69,12 @@ const SignatoryDashboardPage = () => {
         </div>
       )}
 
-      {isDeptSpecific && currentUser?.dept_code && (
+      {isDeptSpecific && actualDeptCode && (
         <div className="bg-blue-50 dark:bg-blue-900/20 border-l-4 border-blue-500 text-blue-800 dark:text-blue-300 p-5 rounded-r-2xl shadow-sm text-sm flex flex-col sm:flex-row items-start sm:items-center gap-4 animate-fade-in my-6">
           <ShieldIcon className="w-8 h-8 shrink-0 text-blue-500" />
           <div className="flex flex-col">
             <span className="text-base uppercase tracking-widest font-black leading-none mb-1 text-blue-900 dark:text-blue-300">Department Scope Active</span>
-            <span className="opacity-90 font-medium">Your clearance queue is securely routed to the <strong>{currentUser.dept_code}</strong> department. You will only receive requests from students enrolled in this exact department.</span>
+            <span className="opacity-90 font-medium">Your clearance queue is securely routed to the <strong>{actualDeptCode}</strong> department. You will only receive requests from students enrolled in this exact department.</span>
           </div>
         </div>
       )}

@@ -94,9 +94,8 @@ const ValidatorsPage = () => {
 
     if (GLOBAL_ROLES.includes(role) && office && !isKeepingSameOffice) {
       const officeTakenByValidator = validators.some(v => v.id !== editingId && v.office === office);
-      const officeTakenBySignatory = signatories.some(s => s.office === office);
-      if (officeTakenByValidator || officeTakenBySignatory) {
-        return showToast(`The '${office}' office already has an assigned account!`, "error");
+      if (officeTakenByValidator) {
+        return showToast(`The '${office}' office already has a validator assigned!`, "error");
       }
     }
     const emailToCheck = email.toLowerCase();
@@ -345,6 +344,9 @@ const ValidatorsPage = () => {
                 ) : (
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-slate-500 uppercase ml-1">Assigned Office</label>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 ml-1">
+                      Only one validator per office. Offices with a signatory can still be selected for a validator.
+                    </p>
                     <select value={formData.office} onChange={e => setFormData({ ...formData, office: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500">
                       <option value="" disabled>Select Office</option>
                       {offices.filter(o => officeCategories[o] === 'School Clearance' || !officeCategories[o]).length > 0 && (
@@ -352,11 +354,15 @@ const ValidatorsPage = () => {
                           {offices.filter(o => officeCategories[o] === 'School Clearance' || !officeCategories[o]).map(o => {
                             const assignedVals = validators.filter(v => v.office === o && v.id !== editingId);
                             const assignedSigs = signatories.filter(s => s.office === o);
-                            const isTaken = assignedVals.length > 0 || assignedSigs.length > 0;
-                            const assignee = assignedVals[0] || assignedSigs[0];
-                            const statusTitle = isTaken ? ` (Assigned to ${assignee?.name || assignee?.email || 'another account'})` : '';
+                            const validatorTaken = assignedVals.length > 0;
+                            let statusTitle = '';
+                            if (validatorTaken) {
+                              statusTitle = ` (Assigned to ${assignedVals[0]?.email || assignedVals[0]?.name || 'another validator'})`;
+                            } else if (assignedSigs.length > 0) {
+                              statusTitle = ` (Signatory: ${assignedSigs[0]?.email || assignedSigs[0]?.name || 'assigned'})`;
+                            }
                             return (
-                              <option key={o} value={o} disabled={isTaken} className={isTaken ? 'italic text-slate-400' : ''}>
+                              <option key={o} value={o} disabled={validatorTaken} className={validatorTaken ? 'italic text-slate-400' : ''}>
                                 {o}{statusTitle}
                               </option>
                             );
@@ -368,11 +374,15 @@ const ValidatorsPage = () => {
                           {offices.filter(o => officeCategories[o] === 'SSG Clearance').map(o => {
                             const assignedVals = validators.filter(v => v.office === o && v.id !== editingId);
                             const assignedSigs = signatories.filter(s => s.office === o);
-                            const isTaken = assignedVals.length > 0 || assignedSigs.length > 0;
-                            const assignee = assignedVals[0] || assignedSigs[0];
-                            const statusTitle = isTaken ? ` (Assigned to ${assignee?.name || assignee?.email || 'another account'})` : '';
+                            const validatorTaken = assignedVals.length > 0;
+                            let statusTitle = '';
+                            if (validatorTaken) {
+                              statusTitle = ` (Assigned to ${assignedVals[0]?.email || assignedVals[0]?.name || 'another validator'})`;
+                            } else if (assignedSigs.length > 0) {
+                              statusTitle = ` (Signatory: ${assignedSigs[0]?.email || assignedSigs[0]?.name || 'assigned'})`;
+                            }
                             return (
-                              <option key={o} value={o} disabled={isTaken} className={isTaken ? 'italic text-slate-400' : ''}>
+                              <option key={o} value={o} disabled={validatorTaken} className={validatorTaken ? 'italic text-slate-400' : ''}>
                                 {o}{statusTitle}
                               </option>
                             );

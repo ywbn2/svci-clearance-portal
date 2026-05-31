@@ -148,6 +148,11 @@ const SignatoryStudentsPage = () => {
     }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || ''));
   }, [visibleStudents, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, departments]);
 
+  const validatorReadyCount = useMemo(
+    () => filtered.filter(s => isValidatorApproved(s) && getCurrentClearanceStatus(s) !== 'Cleared').length,
+    [filtered, validatorsList, currentUser]
+  );
+
   const pagination = useMemo(
     () => paginateList(filtered, currentPage, itemsPerPage),
     [filtered, currentPage, itemsPerPage]
@@ -343,6 +348,62 @@ const SignatoryStudentsPage = () => {
     }
   };
 
+  const handleApproveAllValidatorReady = async () => {
+    if (filtered.length === 0) return showToast('No students to approve.', 'error');
+    const office = currentUser?.office;
+
+    const toUpdateIds = filtered
+      .filter(s => isValidatorApproved(s) && getCurrentClearanceStatus(s) !== 'Cleared')
+      .map(s => s.id);
+
+    if (toUpdateIds.length === 0) {
+      return showToast('No validator-approved students pending signatory clearance in the current view.', 'error');
+    }
+
+    const awaitingValidator = filtered.filter(
+      s => !isValidatorApproved(s) && getCurrentClearanceStatus(s) !== 'Cleared'
+    ).length;
+
+    const enteredKey = await requestSecretKey({
+      name: `${toUpdateIds.length} validator-ready student(s)`,
+      office_clearances: {},
+    });
+    if (!enteredKey) return;
+
+    const confirmMessage = awaitingValidator > 0
+      ? `Approve clearance for ${toUpdateIds.length} validator-ready student(s)? ${awaitingValidator} other displayed student(s) still awaiting validator approval will be skipped.`
+      : `Approve clearance for ${toUpdateIds.length} validator-ready student(s) at ${office}?`;
+
+    if (!await showConfirm(confirmMessage)) return;
+
+    const { data, error } = await supabase.rpc('verify_and_bulk_sign_clearance', {
+      p_signatory_email: currentUser?.email,
+      p_student_ids: toUpdateIds,
+      p_entered_key: enteredKey,
+      p_office_name: office,
+      p_action: 'Cleared',
+    });
+
+    if (error) {
+      showToast(error.message, 'error');
+    } else if (data.success) {
+      setStudents(prev => prev.map(s => {
+        if (!toUpdateIds.includes(s.id)) return s;
+        return { ...s, office_clearances: { ...(s.office_clearances || {}), [data.key || effectiveOfficeKey]: 'Cleared' } };
+      }));
+      showToast(`Approved clearance for ${toUpdateIds.length} validator-ready student(s)!`);
+      if (logAction) {
+        logAction(
+          currentUser,
+          'Bulk Approved Validator-Ready',
+          `Office: ${office} | Approved ${toUpdateIds.length} students`
+        );
+      }
+    } else {
+      showToast(data.message, 'error');
+    }
+  };
+
   const handleRevokeAll = async () => {
     if (filtered.length === 0) return showToast('No students to revoke.', 'error');
     const enteredKey = await requestSecretKey({ name: `all ${filtered.length} displayed student(s)`, office_clearances: { [currentUser?.office]: 'Cleared' } });
@@ -425,6 +486,16 @@ const SignatoryStudentsPage = () => {
           </button>
           {signingEnabled && (
             <>
+              {officeHasValidator && (
+                <button
+                  onClick={handleApproveAllValidatorReady}
+                  disabled={validatorReadyCount === 0}
+                  title={validatorReadyCount === 0 ? 'No validator-approved students pending signatory clearance' : undefined}
+                  className="bg-emerald-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-emerald-700 transition shadow-md flex items-center gap-2 text-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-emerald-600"
+                >
+                  <CheckCircleIcon className="w-4 h-4" /> Approve Validator-Ready ({validatorReadyCount})
+                </button>
+              )}
               <button onClick={handleApproveAll} className="bg-[#092B9C] text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-md flex items-center gap-2 text-sm">
                 <CheckCircleIcon className="w-4 h-4" /> Approve All
               </button>

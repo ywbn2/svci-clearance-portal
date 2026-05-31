@@ -493,9 +493,9 @@ export const AppProvider = ({ children }) => {
       }, 150); // Batch updates within 150ms window
     };
     
-    // Consolidated real-time subscription for frequently-changing data
-    const rtDataChannel = supabase
-      .channel('rt-data-consolidated')
+    // Consolidated real-time subscription for all dynamic/frequently-changing and configuration data
+    const rtSystemUpdatesChannel = supabase
+      .channel('rt-system-updates')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'students' }, ({ new: row }) => {
         scheduleStudentUpdate(row);
       })
@@ -532,10 +532,6 @@ export const AppProvider = ({ children }) => {
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'admin_users' }, ({ old: row }) => {
         setAdminUsers(prev => prev.filter(a => a.id !== row.id));
       })
-      .subscribe();
-
-    const reqChannel = supabase
-      .channel('rt-requirements')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'requirements' }, ({ new: row }) => {
         setRequirements(prev => prev.find(r => r.id === row.id) ? prev : [...prev, row]);
       })
@@ -545,16 +541,30 @@ export const AppProvider = ({ children }) => {
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'requirements' }, ({ old: row }) => {
         setRequirements(prev => prev.filter(r => r.id !== row.id));
       })
+      // Course and department updates with debouncing
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'courses' }, () => {
+        if (coursesRefreshTimeout.current) clearTimeout(coursesRefreshTimeout.current);
+        coursesRefreshTimeout.current = setTimeout(async () => {
+          const { data } = await supabase.from('courses').select('id, name, code');
+          if (data) setCourses(data);
+        }, 300);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'departments' }, () => {
+        refreshDepartmentsWithDebounce();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'department_courses' }, () => {
+        refreshDepartmentsWithDebounce();
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'app_settings' }, ({ new: row }) => {
+        if (row.id === 1) {
+          if (row.signing_enabled !== undefined) setSigningEnabled(row.signing_enabled);
+          if (row.offices) setOffices(row.offices);
+          if (row.office_categories) setOfficeCategories(row.office_categories);
+          if (row.year_levels && row.year_levels.length > 0) setYearLevels(row.year_levels);
+          if (row.office_dependencies !== undefined) setOfficeDependencies(row.office_dependencies);
+        }
+      })
       .subscribe();
-
-    // Course and department updates with debouncing
-    const refreshCoursesWithDebounce = () => {
-      if (coursesRefreshTimeout.current) clearTimeout(coursesRefreshTimeout.current);
-      coursesRefreshTimeout.current = setTimeout(async () => {
-        const { data } = await supabase.from('courses').select('id, name, code');
-        if (data) setCourses(data);
-      }, 300);
-    };
 
     const refreshDepartmentsWithDebounce = () => {
       if (deptRefreshTimeout.current) clearTimeout(deptRefreshTimeout.current);
@@ -570,40 +580,6 @@ export const AppProvider = ({ children }) => {
         setDepartments(mapDepartmentsFromDb(dData || [], dcErr ? [] : (dcData || [])));
       }, 300);
     };
-
-    const coursesChannel = supabase
-      .channel('rt-courses')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'courses' }, () => {
-        refreshCoursesWithDebounce();
-      })
-      .subscribe();
-
-    const deptChannel = supabase
-      .channel('rt-departments')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'departments' }, () => {
-        refreshDepartmentsWithDebounce();
-      })
-      .subscribe();
-
-    const deptCourseChannel = supabase
-      .channel('rt-department-courses')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'department_courses' }, () => {
-        refreshDepartmentsWithDebounce();
-      })
-      .subscribe();
-    
-    // Settings subscription kept separate as it updates infrequently
-    const settingsChannel = supabase.channel('rt-app-settings-sync')
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'app_settings' }, ({ new: row }) => {
-        if (row.id === 1) {
-          if (row.signing_enabled !== undefined) setSigningEnabled(row.signing_enabled);
-          if (row.offices) setOffices(row.offices);
-          if (row.office_categories) setOfficeCategories(row.office_categories);
-          if (row.year_levels && row.year_levels.length > 0) setYearLevels(row.year_levels);
-          if (row.office_dependencies !== undefined) setOfficeDependencies(row.office_dependencies);
-        }
-      })
-      .subscribe();
       
     return () => {
       isMounted = false;
@@ -611,12 +587,7 @@ export const AppProvider = ({ children }) => {
       flushStudentUpdates(); // Flush any pending updates before cleanup
       if (coursesRefreshTimeout.current) clearTimeout(coursesRefreshTimeout.current);
       if (deptRefreshTimeout.current) clearTimeout(deptRefreshTimeout.current);
-      supabase.removeChannel(rtDataChannel);
-      supabase.removeChannel(reqChannel);
-      supabase.removeChannel(settingsChannel);
-      supabase.removeChannel(coursesChannel);
-      supabase.removeChannel(deptChannel);
-      supabase.removeChannel(deptCourseChannel);
+      supabase.removeChannel(rtSystemUpdatesChannel);
     };
   }, []);
 

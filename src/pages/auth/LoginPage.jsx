@@ -63,6 +63,7 @@ const LoginPage = () => {
       setIsLoading(false);
       const userSession = { ...user, roleType };
       localStorage.setItem('portal_session', JSON.stringify(userSession));
+      sessionStorage.setItem('portal_temp_pass', password);
       setCurrentUser(userSession);
       // Force page reload so AppContext fetches the privileged data arrays
       window.location.href = '/';

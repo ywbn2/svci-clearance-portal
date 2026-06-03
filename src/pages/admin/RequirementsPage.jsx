@@ -6,13 +6,23 @@ import { Card } from '../../components/Navigation';
 import { Modal, ModalPortal } from '../../components/Navigation';
 
 const RequirementsPage = () => {
-  const { currentUser, requirements, setRequirements, showToast, showConfirm, logAction, offices, triggerGlobalSync } = useContext(AppContext);
+  const { currentUser, requirements, setRequirements, showToast, showConfirm, logAction, offices, triggerGlobalSync, userPassword, setUserPassword } = useContext(AppContext);
   const isAdmin = currentUser?.roleType !== 'Signatory' && currentUser?.roleType !== 'Student';
 
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({ title: '', description: '', mandatory: true, office: '' });
   const [selectedOfficeFilter, setSelectedOfficeFilter] = useState('All');
+
+  const [pwModalOpen, setPwModalOpen] = useState(false);
+  const [pwInput, setPwInput] = useState('');
+  const [formPassword, setFormPassword] = useState('');
+  const [pwError, setPwError] = useState('');
+  const [pendingAction, setPendingAction] = useState(null);
+
+  React.useEffect(() => {
+    triggerGlobalSync();
+  }, []);
 
   const isDeptScoped = !isAdmin && ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(currentUser?.role);
 
@@ -26,6 +36,8 @@ const RequirementsPage = () => {
   });
 
   const handleOpenModal = (req = null) => {
+    setPwError('');
+    setFormPassword('');
     if (req) {
       setEditingId(req.id);
       setFormData({ title: req.title, description: req.description, mandatory: req.mandatory, office: req.office || '' });
@@ -36,7 +48,27 @@ const RequirementsPage = () => {
     setShowModal(true);
   };
 
-  const handleSave = async () => {
+  const handleConfirmPassword = () => {
+    if (!pwInput.trim()) {
+      setPwError("Password is required.");
+      return;
+    }
+    setPwError('');
+    if (pendingAction?.type === 'delete') {
+      handleDelete(pendingAction.id, pwInput);
+    }
+  };
+
+  const handleSave = async (overridePassword = null) => {
+    // overridePassword is only passed when called from an external verification, otherwise we read formPassword
+    const cleanPassword = (typeof overridePassword === 'string') ? overridePassword : null;
+    const password = cleanPassword || formPassword;
+
+    if (!password?.trim()) {
+      setPwError("Account password is required.");
+      return;
+    }
+
     if (isAdmin && !formData.office?.trim()) return showToast("Office is required for Admin assignment.", "error");
     if (!formData.description?.trim()) return showToast("Description is required.", "error");
     const autoTitle = formData.description.trim().substring(0, 60) || 'Requirement';
@@ -58,51 +90,124 @@ const RequirementsPage = () => {
       if (!isAdmin && existingReq?.author !== currentUser?.email) {
         return showToast("You can only edit requirements you posted.", "error");
       }
-      const payload = {
-        title: autoTitle, description: formData.description, mandatory: formData.mandatory, office: isAdmin ? formData.office : existingReq?.office
-      };
-      const { error } = await supabase.from('requirements').update(payload).eq('id', editingId);
-      if (error) return showToast("DB Error: " + error.message, "error");
 
-      setRequirements(requirements.map(r => r.id === editingId ? { ...r, ...payload } : r));
+      const { data, error } = await supabase.rpc('update_requirement_secure', {
+        p_author_email: currentUser?.email,
+        p_password: password,
+        p_requirement_id: editingId,
+        p_office: isAdmin ? formData.office : existingReq?.office,
+        p_description: formData.description,
+        p_mandatory: formData.mandatory,
+        p_is_admin: isAdmin
+      });
+
+      if (error) return showToast("DB Error: " + error.message, "error");
+      if (!data?.success) {
+        if (data?.message?.includes("Invalid password") || data?.message?.includes("password")) {
+          setPwError("Incorrect password. Please try again.");
+        } else {
+          showToast(data?.message || "Failed to update requirement", "error");
+        }
+        return;
+      }
+
+      setRequirements(prev => prev.map(r => r.id === editingId ? { ...r, title: autoTitle, description: formData.description, mandatory: formData.mandatory, office: isAdmin ? formData.office : existingReq?.office } : r));
       triggerGlobalSync();
       showToast("Requirement updated globally!");
-      logAction(currentUser, 'Edited Requirement', `Updated: "${formData.title}" in ${payload.office || assignedOffice} office`);
+      logAction(currentUser, 'Edited Requirement', `Updated: "${formData.title}" in ${assignedOffice} office`);
     } else {
-      const newReq = {
-        author: currentUser?.email || (isAdmin ? "super-admin" : "unknown"),
-        office: assignedOffice,
-        title: autoTitle,
-        description: formData.description,
-        mandatory: formData.mandatory,
-        dept_code: currentUser?.dept_code || null
-      };
-      
-      const { data, error } = await supabase.from('requirements').insert([newReq]).select();
-      if (error) return showToast("DB Error: " + error.message, "error");
+      // Call secure RPC function for posting requirement (dual-path: immediate response + Realtime broadcast)
+      const { data, error } = await supabase.rpc('post_new_requirement_secure', {
+        p_author_email: currentUser?.email,
+        p_password: password,
+        p_office: assignedOffice,
+        p_description: formData.description,
+        p_mandatory: formData.mandatory,
+        p_dept_code: currentUser?.dept_code || null,
+        p_is_admin: isAdmin
+      });
 
-      if (data) setRequirements([...requirements, ...data]);
-      triggerGlobalSync();
+      if (error) return showToast("DB Error: " + error.message, "error");
+      if (!data?.success) {
+        if (data?.message?.includes("Invalid password") || data?.message?.includes("password")) {
+          setPwError("Incorrect password. Please try again.");
+        } else {
+          showToast(data?.message || "Failed to post requirement", "error");
+        }
+        return;
+      }
+
+      const newRequirement = {
+        id: data.id,
+        author: data.author,
+        office: data.office,
+        title: data.title,
+        description: data.description,
+        mandatory: data.mandatory,
+        dept_code: data.dept_code,
+        created_at: data.created_at
+      };
+
+      setRequirements(prev => prev.find(r => r.id === newRequirement.id) ? prev : [...prev, newRequirement]);
       showToast("New requirement globally published!");
-      logAction(currentUser, 'Added Requirement', `Published: "${formData.title}" for ${assignedOffice} office`);
+      logAction(currentUser, 'Added Requirement', `Published: "${newRequirement.title}" for ${assignedOffice} office`);
+      
+      // Trigger global sync after 1 second as fallback if Realtime misses it
+      setTimeout(() => {
+        console.log('⏱️ Triggering fallback sync (1s after post)...');
+        triggerGlobalSync();
+      }, 1000);
     }
     setShowModal(false);
+    setPwModalOpen(false);
+    setPwInput('');
+    setFormPassword('');
+    setPwError('');
+    setPendingAction(null);
   };
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (id, overridePassword = null) => {
+    const password = (typeof overridePassword === 'string') ? overridePassword : null;
+    if (!password) {
+      setPendingAction({ type: 'delete', id });
+      setPwModalOpen(true);
+      return;
+    }
+
     const req = requirements.find(r => r.id === id);
     // Non-admins can only delete their own requirements
     if (!isAdmin && req?.author !== currentUser?.email) {
       return showToast("You can only delete requirements you posted.", "error");
     }
-    if (await showConfirm("Are you sure you want to completely destroy this requirement globally?")) {
-      const { error } = await supabase.from('requirements').delete().eq('id', id);
-      if (error) return showToast("Failed: " + error.message, "error");
 
-      setRequirements(requirements.filter(r => r.id !== id));
+    if (overridePassword || await showConfirm("Are you sure you want to completely destroy this requirement globally?")) {
+      const { data, error } = await supabase.rpc('delete_requirement_secure', {
+        p_author_email: currentUser?.email,
+        p_password: password,
+        p_requirement_id: id,
+        p_is_admin: isAdmin
+      });
+
+      if (error) return showToast("Failed: " + error.message, "error");
+      if (!data?.success) {
+        if (data?.message?.includes("Invalid password") || data?.message?.includes("password")) {
+          setPwError("Incorrect password. Please try again.");
+          setPendingAction({ type: 'delete', id });
+          setPwModalOpen(true);
+        } else {
+          showToast(data?.message || "Failed to delete requirement", "error");
+        }
+        return;
+      }
+
+      setRequirements(prev => prev.filter(r => r.id !== id));
       triggerGlobalSync();
       showToast("Requirement removed from master database.", "error");
       logAction(currentUser, 'Deleted Requirement', `Removed a requirement from the system`);
+      setPwModalOpen(false);
+      setPwInput('');
+      setPwError('');
+      setPendingAction(null);
     }
   };
 
@@ -179,14 +284,77 @@ const RequirementsPage = () => {
                 <input type="checkbox" checked={formData.mandatory} onChange={e=>setFormData({...formData, mandatory: e.target.checked})} className="w-5 h-5 rounded border-slate-300 text-[#092B9C] focus:ring-[#092B9C] bg-white cursor-pointer" />
                 <span className="font-bold text-slate-700 dark:text-slate-300 cursor-pointer">Strict Mandatory Blocker</span>
               </label>
+
+              <div>
+                <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-1">Account Password <span className="text-rose-500">*</span></label>
+                <input 
+                  type="password"
+                  placeholder="Enter your password to authorize"
+                  value={formPassword}
+                  onChange={e => {
+                    setFormPassword(e.target.value);
+                    if (pwError) setPwError('');
+                  }}
+                  onKeyDown={e => e.key === 'Enter' && handleSave()}
+                  className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]"
+                />
+                {pwError && <p className="text-rose-500 text-xs font-bold mt-1.5">{pwError}</p>}
+              </div>
             </div>
 
             <div className="flex gap-4 mt-2">
               <button onClick={() => setShowModal(false)} className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold rounded-2xl hover:bg-slate-200 dark:hover:bg-slate-700 transition">Cancel Setup</button>
-              <button onClick={handleSave} className="flex-1 py-3 bg-[#092B9C] text-white font-bold rounded-2xl shadow-md hover:bg-blue-800 transition">Save Condition</button>
+              <button onClick={() => handleSave()} className="flex-1 py-3 bg-[#092B9C] text-white font-bold rounded-2xl shadow-md hover:bg-blue-800 transition">Save Condition</button>
             </div>
           </div>
         </div>
+        </ModalPortal>
+      )}
+
+      {pwModalOpen && (
+        <ModalPortal>
+          <div style={{ position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,0.30)', transition: 'opacity 0.2s ease' }} className="flex items-center justify-center p-4 animate-fade-in">
+            <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-[0_30px_60px_rgba(0,0,0,0.12)] border border-slate-200/50 dark:border-slate-800/50">
+              <h2 className="text-2xl font-black mb-2 text-slate-800 dark:text-white">Verify Your Password</h2>
+              <p className="text-slate-500 dark:text-slate-400 mb-6 text-sm">To perform this action, please re-enter your account password for security validation.</p>
+              
+              <div className="space-y-4 mb-6">
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-1">Password</label>
+                  <input 
+                    type="password" 
+                    value={pwInput} 
+                    onChange={e => setPwInput(e.target.value)} 
+                    onKeyDown={e => e.key === 'Enter' && handleConfirmPassword()}
+                    className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" 
+                    placeholder="Enter your account password"
+                    autoFocus
+                  />
+                  {pwError && <p className="text-rose-500 text-xs font-bold mt-1.5">{pwError}</p>}
+                </div>
+              </div>
+
+              <div className="flex gap-4">
+                <button 
+                  onClick={() => {
+                    setPwModalOpen(false);
+                    setPwInput('');
+                    setPwError('');
+                    setPendingAction(null);
+                  }} 
+                  className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold rounded-2xl hover:bg-slate-200 dark:hover:bg-slate-700 transition"
+                >
+                  Cancel
+                </button>
+                <button 
+                  onClick={handleConfirmPassword} 
+                  className="flex-1 py-3 bg-[#092B9C] text-white font-bold rounded-2xl shadow-md hover:bg-blue-800 transition"
+                >
+                  Verify
+                </button>
+              </div>
+            </div>
+          </div>
         </ModalPortal>
       )}
     </div>

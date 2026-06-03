@@ -152,6 +152,12 @@ export const AppProvider = ({ children }) => {
   const [toast, setToast] = useState(null);
   const [isExiting, setIsExiting] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState(null);
+  const [userPassword, setUserPassword] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const temp = sessionStorage.getItem('portal_temp_pass') || '';
+    sessionStorage.removeItem('portal_temp_pass');
+    return temp;
+  });
 
   const showConfirm = (message, title = "Confirm Action", isDanger = true) => {
     return new Promise((resolve) => {
@@ -295,16 +301,31 @@ export const AppProvider = ({ children }) => {
     return () => window.removeEventListener('storage', handleStorageSync);
   }, []);
 
-  // Force a hard refetch of the students list when the tab is brought back into focus
+  // Force a hard refetch of the students list and requirements when the tab is brought back into focus
   // This prevents the UI from becoming stale if the browser suspends the WebSocket connection while in the background.
   useEffect(() => {
     const handleVisibilityChange = () => {
       // Guard: only refetch if a user is actually logged in
       if (document.visibilityState === 'visible' && currentUserRef.current) {
-        supabase.from('students').select('*').then(({ data, error }) => {
-          if (!error && data) {
-            setStudents(data);
+        const isPrivileged = currentUserRef.current.roleType !== 'Student';
+        const isStudent = currentUserRef.current.roleType === 'Student';
+
+        const studentsQuery = isPrivileged 
+          ? supabase.from('students').select('*') 
+          : (isStudent ? supabase.from('students').select('*').eq('id', currentUserRef.current.id) : Promise.resolve({ data: [] }));
+
+        Promise.all([
+          studentsQuery,
+          supabase.from('requirements').select('*')
+        ]).then(([studentsRes, reqsRes]) => {
+          if (!studentsRes.error && studentsRes.data) {
+            setStudents(studentsRes.data);
           }
+          if (!reqsRes.error && reqsRes.data) {
+            setRequirements(reqsRes.data);
+          }
+        }).catch(err => {
+          console.error('Error recovering state on visibility change:', err);
         });
       }
     };
@@ -533,12 +554,15 @@ export const AppProvider = ({ children }) => {
         setAdminUsers(prev => prev.filter(a => a.id !== row.id));
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'requirements' }, ({ new: row }) => {
+        console.log('🔔 REALTIME: New requirement INSERT event received:', row);
         setRequirements(prev => prev.find(r => r.id === row.id) ? prev : [...prev, row]);
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'requirements' }, ({ new: row }) => {
+        console.log('🔔 REALTIME: Requirement UPDATE event received:', row);
         setRequirements(prev => prev.map(r => r.id === row.id ? row : r));
       })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'requirements' }, ({ old: row }) => {
+        console.log('🔔 REALTIME: Requirement DELETE event received:', row);
         setRequirements(prev => prev.filter(r => r.id !== row.id));
       })
       // Course and department updates with debouncing
@@ -564,7 +588,14 @@ export const AppProvider = ({ children }) => {
           if (row.office_dependencies !== undefined) setOfficeDependencies(row.office_dependencies);
         }
       })
-      .subscribe();
+      .subscribe((status) => {
+        console.log(`📡 Realtime channel status: ${status}`);
+        if (status === 'SUBSCRIBED') {
+          console.log('✅ Realtime subscription ACTIVE - listening for changes on all tables');
+        } else if (status === 'CLOSED') {
+          console.warn('⚠️ Realtime subscription CLOSED - attempting to reconnect...');
+        }
+      });
 
     const refreshDepartmentsWithDebounce = () => {
       if (deptRefreshTimeout.current) clearTimeout(deptRefreshTimeout.current);
@@ -591,8 +622,23 @@ export const AppProvider = ({ children }) => {
     };
   }, []);
 
-  // triggerGlobalSync kept for backward compatibility — no longer the primary mechanism
-  const triggerGlobalSync = () => {};
+  // triggerGlobalSync: Refetch requirements as fallback when Realtime might have missed something
+  const triggerGlobalSync = async () => {
+    console.log('🔄 Triggering global sync for requirements...');
+    try {
+      const { data, error } = await supabase.from('requirements').select('*');
+      if (error) {
+        console.error('❌ Sync error:', error);
+        return;
+      }
+      if (data) {
+        console.log('✅ Synced requirements from database:', data.length, 'total');
+        setRequirements(data);
+      }
+    } catch (err) {
+      console.error('Error during global sync:', err);
+    }
+  };
 
   const refreshDepartments = useCallback(async () => {
     const [{ data: dData, error: dErr }, { data: dcData, error: dcErr }] = await Promise.all([
@@ -643,7 +689,8 @@ export const AppProvider = ({ children }) => {
       offices, setOffices, officeCategories, setOfficeCategories, officeDependencies, setOfficeDependencies, signatories, setSignatories, validators, setValidators, requirements, setRequirements,
       adminUsers, setAdminUsers, eligibleStudents, setEligibleStudents, currentUser, setCurrentUser,
       isInitialized,
-      toast, showToast, triggerGlobalSync, refreshDepartments, refreshEligibleStudents, showConfirm, logAction, isOfficeLocked, getOfficeDependencyList
+      toast, showToast, triggerGlobalSync, refreshDepartments, refreshEligibleStudents, showConfirm, logAction, isOfficeLocked, getOfficeDependencyList,
+      userPassword, setUserPassword
     }}>
       <div className={`${darkMode ? 'dark' : ''} min-h-screen transition-colors duration-300 relative bg-white dark:bg-slate-950`}>
         {children}

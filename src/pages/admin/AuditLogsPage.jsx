@@ -3,6 +3,7 @@ import { supabase } from '../../supabaseClient';
 import {
   FileTextIcon, SearchIcon, DownloadIcon, RefreshIcon, Trash2Icon,
   GlobeIcon, MonitorIcon, ClockIcon, UserIcon, ShieldIcon, SettingsIcon,
+  EyeIcon, EyeOffIcon,
 } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import { Card, ModalPortal } from '../../components/Navigation';
@@ -27,6 +28,7 @@ const AuditLogsPage = () => {
   const [showClearModal, setShowClearModal] = useState(false);
   const [clearKey, setClearKey] = useState('');
   const [clearing, setClearing] = useState(false);
+  const [showClearKey, setShowClearKey] = useState(false);
 
   const isAdmin = currentUser?.roleType === 'Admin';
   const isPersonalLogView = currentUser?.roleType === 'Signatory' || currentUser?.roleType === 'Validator';
@@ -60,6 +62,7 @@ const AuditLogsPage = () => {
     setClearing(true);
     setShowClearModal(false);
     setClearKey('');
+    setShowClearKey(false);
 
     const { error } = await supabase.from('audit_logs').delete().eq('user_id', currentUser?.id || '');
     setClearing(false);
@@ -178,7 +181,7 @@ const AuditLogsPage = () => {
             {isPersonalLogView && (
               <button
                 type="button"
-                onClick={() => { setShowClearModal(true); setClearKey(''); }}
+                onClick={() => { setShowClearModal(true); setClearKey(''); setShowClearKey(false); }}
                 className={`${btnBase} bg-rose-600 hover:bg-rose-700 text-white`}
               >
                 <Trash2Icon className="w-4 h-4" />
@@ -246,7 +249,7 @@ const AuditLogsPage = () => {
           <div
             className="flex items-center justify-center p-4 bg-black/40 dark:bg-black/60"
             style={{ position: 'fixed', inset: 0, zIndex: 9999 }}
-            onClick={() => setShowClearModal(false)}
+            onClick={() => { setShowClearModal(false); setShowClearKey(false); }}
           >
             <div
               className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl p-6"
@@ -264,19 +267,33 @@ const AuditLogsPage = () => {
               <p className="text-sm font-medium text-slate-600 dark:text-slate-400 mb-4">
                 Enter your <span className="font-bold text-slate-800 dark:text-white">secret key</span> to delete all your audit log entries.
               </p>
-              <input
-                type="password"
-                placeholder="Your secret key..."
-                value={clearKey}
-                onChange={e => setClearKey(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleClearLogs()}
-                className="w-full p-3 mb-4 border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500 font-mono text-sm"
-                autoFocus
-              />
+              <div className="relative mb-4">
+                <input
+                  type={showClearKey ? "text" : "password"}
+                  placeholder="Your secret key..."
+                  value={clearKey}
+                  onChange={e => setClearKey(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && handleClearLogs()}
+                  className="w-full p-3 pr-12 border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500 font-mono text-sm"
+                  autoFocus
+                />
+                <button 
+                  type="button" 
+                  onMouseDown={() => setShowClearKey(true)}
+                  onMouseUp={() => setShowClearKey(false)}
+                  onMouseLeave={() => setShowClearKey(false)}
+                  onTouchStart={(e) => { e.preventDefault(); setShowClearKey(true); }}
+                  onTouchEnd={() => setShowClearKey(false)}
+                  onContextMenu={(e) => e.preventDefault()}
+                  className="absolute right-4 top-3.5 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 select-none cursor-pointer"
+                >
+                  {showClearKey ? <EyeOffIcon className="w-5 h-5" /> : <EyeIcon className="w-5 h-5" />}
+                </button>
+              </div>
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowClearModal(false)}
+                  onClick={() => { setShowClearModal(false); setShowClearKey(false); }}
                   className="flex-1 py-2.5 text-sm font-bold text-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors duration-150"
                 >
                   Cancel

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AppContext } from '../../context/AppContext';
+import { EyeIcon, EyeOffIcon } from '../../icons';
 import { Card } from '../../components/Navigation';
 import { AuthPageSkeleton } from '../../components/Skeleton';
 import { getAccountStatus } from '../../utils/helpers';
@@ -14,6 +15,7 @@ const LoginPage = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     if (currentUser) {
@@ -91,7 +93,21 @@ const LoginPage = () => {
           </div>
           <div>
             <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-1">Password</label>
-            <input type="password" value={password} onChange={e=>setPassword(e.target.value)} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-[#092B9C] outline-none transition" placeholder="••••••••" />
+            <div className="relative">
+              <input type={showPassword ? "text" : "password"} value={password} onChange={e=>setPassword(e.target.value)} className="w-full p-3 pr-12 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-[#092B9C] outline-none transition" placeholder="••••••••" />
+              <button 
+                type="button" 
+                onMouseDown={() => setShowPassword(true)}
+                onMouseUp={() => setShowPassword(false)}
+                onMouseLeave={() => setShowPassword(false)}
+                onTouchStart={(e) => { e.preventDefault(); setShowPassword(true); }}
+                onTouchEnd={() => setShowPassword(false)}
+                onContextMenu={(e) => e.preventDefault()}
+                className="absolute right-4 top-3.5 text-slate-500 hover:text-[#092B9C] dark:text-slate-400 dark:hover:text-blue-400 select-none cursor-pointer"
+              >
+                {showPassword ? <EyeOffIcon className="w-5 h-5" /> : <EyeIcon className="w-5 h-5" />}
+              </button>
+            </div>
           </div>
           <button type="submit" disabled={isLoading} className="w-full py-3 bg-[#092B9C] hover:bg-blue-800 text-white font-bold rounded-xl shadow-md transition mt-4 disabled:opacity-60">
             {isLoading ? 'Signing in...' : 'Sign In'}

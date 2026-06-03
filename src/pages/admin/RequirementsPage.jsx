@@ -4,6 +4,7 @@ import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
 import { Modal, ModalPortal } from '../../components/Navigation';
+import { EyeIcon, EyeOffIcon } from '../../icons';
 
 const RequirementsPage = () => {
   const { currentUser, requirements, setRequirements, showToast, showConfirm, logAction, offices, triggerGlobalSync, userPassword, setUserPassword } = useContext(AppContext);
@@ -19,6 +20,8 @@ const RequirementsPage = () => {
   const [formPassword, setFormPassword] = useState('');
   const [pwError, setPwError] = useState('');
   const [pendingAction, setPendingAction] = useState(null);
+  const [showFormPassword, setShowFormPassword] = useState(false);
+  const [showDeletePassword, setShowDeletePassword] = useState(false);
 
   React.useEffect(() => {
     triggerGlobalSync();
@@ -38,6 +41,7 @@ const RequirementsPage = () => {
   const handleOpenModal = (req = null) => {
     setPwError('');
     setFormPassword('');
+    setShowFormPassword(false);
     if (req) {
       setEditingId(req.id);
       setFormData({ title: req.title, description: req.description, mandatory: req.mandatory, office: req.office || '' });
@@ -164,12 +168,15 @@ const RequirementsPage = () => {
     setFormPassword('');
     setPwError('');
     setPendingAction(null);
+    setShowFormPassword(false);
+    setShowDeletePassword(false);
   };
 
   const handleDelete = async (id, overridePassword = null) => {
     const password = (typeof overridePassword === 'string') ? overridePassword : null;
     if (!password) {
       setPendingAction({ type: 'delete', id });
+      setShowDeletePassword(false);
       setPwModalOpen(true);
       return;
     }
@@ -208,6 +215,7 @@ const RequirementsPage = () => {
       setPwInput('');
       setPwError('');
       setPendingAction(null);
+      setShowDeletePassword(false);
     }
   };
 
@@ -287,17 +295,31 @@ const RequirementsPage = () => {
 
               <div>
                 <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-1">Account Password <span className="text-rose-500">*</span></label>
-                <input 
-                  type="password"
-                  placeholder="Enter your password to authorize"
-                  value={formPassword}
-                  onChange={e => {
-                    setFormPassword(e.target.value);
-                    if (pwError) setPwError('');
-                  }}
-                  onKeyDown={e => e.key === 'Enter' && handleSave()}
-                  className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]"
-                />
+                <div className="relative">
+                  <input 
+                    type={showFormPassword ? "text" : "password"}
+                    placeholder="Enter your password to authorize"
+                    value={formPassword}
+                    onChange={e => {
+                      setFormPassword(e.target.value);
+                      if (pwError) setPwError('');
+                    }}
+                    onKeyDown={e => e.key === 'Enter' && handleSave()}
+                    className="w-full p-3 pr-12 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]"
+                  />
+                  <button 
+                    type="button" 
+                    onMouseDown={() => setShowFormPassword(true)}
+                    onMouseUp={() => setShowFormPassword(false)}
+                    onMouseLeave={() => setShowFormPassword(false)}
+                    onTouchStart={(e) => { e.preventDefault(); setShowFormPassword(true); }}
+                    onTouchEnd={() => setShowFormPassword(false)}
+                    onContextMenu={(e) => e.preventDefault()}
+                    className="absolute right-4 top-3.5 text-slate-500 hover:text-[#092B9C] dark:text-slate-400 dark:hover:text-blue-400 select-none cursor-pointer"
+                  >
+                    {showFormPassword ? <EyeOffIcon className="w-5 h-5" /> : <EyeIcon className="w-5 h-5" />}
+                  </button>
+                </div>
                 {pwError && <p className="text-rose-500 text-xs font-bold mt-1.5">{pwError}</p>}
               </div>
             </div>
@@ -321,15 +343,29 @@ const RequirementsPage = () => {
               <div className="space-y-4 mb-6">
                 <div>
                   <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-1">Password</label>
-                  <input 
-                    type="password" 
-                    value={pwInput} 
-                    onChange={e => setPwInput(e.target.value)} 
-                    onKeyDown={e => e.key === 'Enter' && handleConfirmPassword()}
-                    className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" 
-                    placeholder="Enter your account password"
-                    autoFocus
-                  />
+                  <div className="relative">
+                    <input 
+                      type={showDeletePassword ? "text" : "password"} 
+                      value={pwInput} 
+                      onChange={e => setPwInput(e.target.value)} 
+                      onKeyDown={e => e.key === 'Enter' && handleConfirmPassword()}
+                      className="w-full p-3 pr-12 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" 
+                      placeholder="Enter your account password"
+                      autoFocus
+                    />
+                    <button 
+                      type="button" 
+                      onMouseDown={() => setShowDeletePassword(true)}
+                      onMouseUp={() => setShowDeletePassword(false)}
+                      onMouseLeave={() => setShowDeletePassword(false)}
+                      onTouchStart={(e) => { e.preventDefault(); setShowDeletePassword(true); }}
+                      onTouchEnd={() => setShowDeletePassword(false)}
+                      onContextMenu={(e) => e.preventDefault()}
+                      className="absolute right-4 top-3.5 text-slate-500 hover:text-[#092B9C] dark:text-slate-400 dark:hover:text-blue-400 select-none cursor-pointer"
+                    >
+                      {showDeletePassword ? <EyeOffIcon className="w-5 h-5" /> : <EyeIcon className="w-5 h-5" />}
+                    </button>
+                  </div>
                   {pwError && <p className="text-rose-500 text-xs font-bold mt-1.5">{pwError}</p>}
                 </div>
               </div>

@@ -1,6 +1,6 @@
 import React, { useState, useContext, useMemo, useEffect } from 'react';
 import { supabase } from '../../supabaseClient';
-import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon, LockIcon, KeyIcon, DownloadIcon, StudentsIcon, ClockIcon } from '../../icons';
+import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon, LockIcon, KeyIcon, DownloadIcon, StudentsIcon, ClockIcon, EyeIcon, EyeOffIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import * as XLSX from 'xlsx';
 import { Card } from '../../components/Navigation';
@@ -198,10 +198,12 @@ const SignatoryStudentsPage = () => {
   // ── Secret Key Modal state (must be declared before any function that uses it) ──
   const [keyModalState, setKeyModalState] = useState(null); // { student, resolve }
   const [keyInput, setKeyInput] = useState('');
+  const [showSecretKey, setShowSecretKey] = useState(false);
 
   const requestSecretKey = (student) => {
     return new Promise((resolve) => {
       setKeyInput('');
+      setShowSecretKey(false);
       setKeyModalState({ student, resolve });
     });
   };
@@ -209,6 +211,7 @@ const SignatoryStudentsPage = () => {
   const handleKeySubmit = () => {
     const localModalState = keyModalState;
     setKeyModalState(null);
+    setShowSecretKey(false);
     localModalState?.resolve(keyInput);
   };
 
@@ -770,19 +773,33 @@ const SignatoryStudentsPage = () => {
                 <label className="block text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2">
                   Secret Key
                 </label>
-                <input
-                  type="password"
-                  placeholder="Enter your secret key..."
-                  value={keyInput}
-                  onChange={e => setKeyInput(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && handleKeySubmit()}
-                  autoFocus
-                  className="w-full p-4 border-2 border-slate-200 dark:border-slate-700 focus:border-blue-500 dark:focus:border-blue-400 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-mono font-bold text-lg outline-none transition shadow-inner focus:ring-4 focus:ring-blue-500/15"
-                />
+                <div className="relative">
+                  <input
+                    type={showSecretKey ? "text" : "password"}
+                    placeholder="Enter your secret key..."
+                    value={keyInput}
+                    onChange={e => setKeyInput(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && handleKeySubmit()}
+                    autoFocus
+                    className="w-full p-4 pr-16 border-2 border-slate-200 dark:border-slate-700 focus:border-blue-500 dark:focus:border-blue-400 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-mono font-bold text-lg outline-none transition shadow-inner focus:ring-4 focus:ring-blue-500/15"
+                  />
+                  <button 
+                    type="button" 
+                    onMouseDown={() => setShowSecretKey(true)}
+                    onMouseUp={() => setShowSecretKey(false)}
+                    onMouseLeave={() => setShowSecretKey(false)}
+                    onTouchStart={(e) => { e.preventDefault(); setShowSecretKey(true); }}
+                    onTouchEnd={() => setShowSecretKey(false)}
+                    onContextMenu={(e) => e.preventDefault()}
+                    className="absolute right-5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400 select-none cursor-pointer"
+                  >
+                    {showSecretKey ? <EyeOffIcon className="w-5 h-5" /> : <EyeIcon className="w-5 h-5" />}
+                  </button>
+                </div>
               </div>
 
               <div className="flex gap-3 pt-1">
-                <button onClick={() => { const s = keyModalState; setKeyModalState(null); s?.resolve(false); }} className="flex-1 py-3 text-slate-700 dark:text-white font-bold border border-slate-200 dark:border-slate-600 rounded-2xl bg-white dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors duration-150">Cancel</button>
+                <button onClick={() => { const s = keyModalState; setKeyModalState(null); setShowSecretKey(false); s?.resolve(false); }} className="flex-1 py-3 text-slate-700 dark:text-white font-bold border border-slate-200 dark:border-slate-600 rounded-2xl bg-white dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors duration-150">Cancel</button>
                 <button onClick={handleKeySubmit} className="flex-1 py-3 text-white font-bold rounded-2xl shadow-lg shadow-blue-900/20 transition bg-blue-600 hover:bg-blue-700">Confirm</button>
               </div>
             </div>

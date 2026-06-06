@@ -2,8 +2,8 @@ import React, { useState, useContext } from 'react';
 import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
-import { ModalPortal } from '../../components/Navigation';
-import { KeyIcon } from '../../icons';
+import { FormModal } from '../../components/Navigation';
+import { CheckCircleIcon, KeyIcon } from '../../icons';
 import bcrypt from 'bcryptjs';
 
 // Validator-specific roles
@@ -295,14 +295,17 @@ const ValidatorsPage = () => {
         </div>
       </Card>
 
-      {showModal && (
-        <ModalPortal>
-          <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.30)', overflowY: 'auto' }} className="flex items-start sm:items-center justify-center p-4 py-6 animate-fade-in">
-            <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-[2rem] shadow-[0_30px_60px_rgba(0,0,0,0.12)] border border-slate-200/50 dark:border-slate-800/50">
-              <h2 className="text-2xl font-black mb-2 text-slate-800 dark:text-white">{editingId ? 'Edit Validator' : 'Add Validator Account'}</h2>
-              <p className="text-slate-600 dark:text-slate-300 mb-6">{editingId ? 'Update validator details.' : 'Create a new validator account and assign to an office.'}</p>
-
-              <div className="space-y-4 mb-6">
+      <FormModal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title={editingId ? 'Edit Validator' : 'Add Validator Account'}
+        subtitle={editingId ? 'Update validator details.' : 'Create a new validator account and assign to an office.'}
+        icon={CheckCircleIcon}
+        onCancel={() => setShowModal(false)}
+        onConfirm={handleSave}
+        confirmText={editingId ? 'Save Changes' : 'Create Validator'}
+      >
+              <div className="space-y-4">
                 {/* Email */}
                 <input type="email" placeholder="Email Address" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500" />
 
@@ -447,15 +450,7 @@ const ValidatorsPage = () => {
                   <input type="text" placeholder="e.g. VAL-2024-REC" value={formData.secret_key} onChange={e => setFormData({ ...formData, secret_key: e.target.value })} className="w-full p-3 border border-amber-300 dark:border-amber-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500 font-mono tracking-widest" />
                 </div>
               </div>
-
-              <div className="flex gap-4">
-                <button onClick={() => setShowModal(false)} className="flex-1 py-3 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-600 transition">Cancel</button>
-                <button onClick={handleSave} className="flex-1 py-3 bg-cyan-600 text-white font-bold rounded-xl shadow-md hover:bg-cyan-700 transition">{editingId ? 'Save Changes' : 'Create Validator'}</button>
-              </div>
-            </div>
-          </div>
-        </ModalPortal>
-      )}
+      </FormModal>
     </div>
   );
 };

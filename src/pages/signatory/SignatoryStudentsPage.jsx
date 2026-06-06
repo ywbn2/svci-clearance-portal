@@ -1,10 +1,9 @@
 import React, { useState, useContext, useMemo, useEffect } from 'react';
 import { supabase } from '../../supabaseClient';
-import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon, LockIcon, KeyIcon, DownloadIcon, StudentsIcon, ClockIcon, EyeIcon, EyeOffIcon } from '../../icons';
+import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon, LockIcon, DownloadIcon, StudentsIcon, ClockIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import * as XLSX from 'xlsx';
-import { Card } from '../../components/Navigation';
-import { Modal, ModalPortal } from '../../components/Navigation';
+import { Card, SecretKeyModal } from '../../components/Navigation';
 import { TablePagination } from '../../components/TablePagination';
 import { paginateList } from '../../utils/seedTestStudents';
 import { resolveStudentDeptCode, getDeptFilterToggleNext } from '../../utils/helpers';
@@ -731,82 +730,21 @@ const SignatoryStudentsPage = () => {
          />
        </Card>
 
-    {/* Secret Key Verification Modal */}
-    {keyModalState && (
-      <ModalPortal>
-        <div className="flex items-center justify-center p-4 animate-fade-in bg-black/30 dark:bg-black/60 backdrop-blur-sm" style={{ position: 'fixed', inset: 0, zIndex: 9999 }}>
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-[0_32px_80px_rgba(0,0,0,0.28)] border border-slate-200/60 dark:border-slate-700/60 overflow-hidden">
-            <div className="bg-blue-600 px-6 pt-6 pb-5">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/20 flex items-center justify-center shrink-0 shadow-lg">
-                  <KeyIcon className="w-6 h-6 text-white" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black text-white tracking-tight">Secret Key Required</h2>
-                  <p className="text-blue-100/90 text-sm font-medium mt-0.5">Enter your secret key to continue</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-6 space-y-5">
-              <div className="rounded-2xl border border-blue-200/70 dark:border-blue-800/40 bg-gradient-to-br from-blue-50 via-white to-blue-50 dark:from-blue-950/30 dark:via-slate-900 dark:to-blue-950/20 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-none">
-                <p className="text-xs font-black uppercase tracking-widest text-blue-700/80 dark:text-blue-400 mb-3">
-                  {(keyModalState.student?.office_clearances?.[currentUser?.office] || 'Pending') === 'Pending' ? 'Approve Clearance For' : 'Remove Clearance For'}
-                </p>
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 flex items-center justify-center font-black text-sm shrink-0 border border-blue-200/80 dark:border-blue-700/50 shadow-sm">
-                    {(keyModalState.student?.firstname?.[0] || keyModalState.student?.name?.[0] || '?')}
-                    {(keyModalState.student?.lastname?.[0] || '')}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-black text-base text-slate-800 dark:text-white truncate">
-                      {keyModalState.student?.name || `${keyModalState.student?.firstname || ''} ${keyModalState.student?.lastname || ''}`.trim()}
-                    </p>
-                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
-                      Enter your secret key to proceed with this student.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2">
-                  Secret Key
-                </label>
-                <div className="relative">
-                  <input
-                    type={showSecretKey ? "text" : "password"}
-                    placeholder="Enter your secret key..."
-                    value={keyInput}
-                    onChange={e => setKeyInput(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && handleKeySubmit()}
-                    autoFocus
-                    className="w-full p-4 pr-16 border-2 border-slate-200 dark:border-slate-700 focus:border-blue-500 dark:focus:border-blue-400 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-mono font-bold text-lg outline-none transition shadow-inner focus:ring-4 focus:ring-blue-500/15"
-                  />
-                  <button 
-                    type="button" 
-                    onMouseDown={() => setShowSecretKey(true)}
-                    onMouseUp={() => setShowSecretKey(false)}
-                    onMouseLeave={() => setShowSecretKey(false)}
-                    onTouchStart={(e) => { e.preventDefault(); setShowSecretKey(true); }}
-                    onTouchEnd={() => setShowSecretKey(false)}
-                    onContextMenu={(e) => e.preventDefault()}
-                    className="absolute right-5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400 select-none cursor-pointer"
-                  >
-                    {showSecretKey ? <EyeOffIcon className="w-5 h-5" /> : <EyeIcon className="w-5 h-5" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex gap-3 pt-1">
-                <button onClick={() => { const s = keyModalState; setKeyModalState(null); setShowSecretKey(false); s?.resolve(false); }} className="flex-1 py-3 text-slate-700 dark:text-white font-bold border border-slate-200 dark:border-slate-600 rounded-2xl bg-white dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors duration-150">Cancel</button>
-                <button onClick={handleKeySubmit} className="flex-1 py-3 text-white font-bold rounded-2xl shadow-lg shadow-blue-900/20 transition bg-blue-600 hover:bg-blue-700">Confirm</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </ModalPortal>
-    )}
+    <SecretKeyModal
+      isOpen={!!keyModalState}
+      title="Secret Key Required"
+      subtitle="Enter your secret key to continue"
+      targetLabel={(keyModalState?.student?.office_clearances?.[currentUser?.office] || 'Pending') === 'Pending' ? 'Approve Clearance For' : 'Remove Clearance For'}
+      targetTitle={keyModalState?.student?.name || `${keyModalState?.student?.firstname || ''} ${keyModalState?.student?.lastname || ''}`.trim()}
+      targetInitials={`${keyModalState?.student?.firstname?.[0] || keyModalState?.student?.name?.[0] || '?'}${keyModalState?.student?.lastname?.[0] || ''}`}
+      keyInput={keyInput}
+      onKeyInputChange={setKeyInput}
+      showSecretKey={showSecretKey}
+      onShowSecretKey={() => setShowSecretKey(true)}
+      onHideSecretKey={() => setShowSecretKey(false)}
+      onCancel={() => { const s = keyModalState; setKeyModalState(null); setShowSecretKey(false); s?.resolve(false); }}
+      onConfirm={handleKeySubmit}
+    />
 
     </div>
   );

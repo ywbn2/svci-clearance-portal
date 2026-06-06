@@ -1,9 +1,9 @@
-import React, { useState, useContext } from 'react';
+import React, { useState, useContext, useMemo } from 'react';
 import { supabase } from '../../supabaseClient';
-import { KeyIcon, ShieldIcon, UserIcon } from '../../icons';
+import { BookIcon, KeyIcon, ShieldIcon, UserIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
-import { Card, ModalPortal } from '../../components/Navigation';
-import { getAccountStatus, getRemainingDays } from '../../utils/helpers';
+import { Card, FormModal, modalLabelClass } from '../../components/Navigation';
+import { computeExpirationDate, getAccountStatus, getDepartmentForCourse, getRemainingDays, resolveStudentDeptCode } from '../../utils/helpers';
 import bcrypt from 'bcryptjs';
 
 const roleBadge = {
@@ -19,35 +19,14 @@ const statusClass = (value) => {
   return 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400';
 };
 
-const SecurityModal = ({ title, onClose, children }) => (
-  <ModalPortal>
-    <div
-      className="flex items-center justify-center p-4 bg-black/40 dark:bg-black/60"
-      style={{ position: 'fixed', inset: 0, zIndex: 9999 }}
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl p-6"
-        onClick={e => e.stopPropagation()}
-      >
-        <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">{title}</h3>
-        {children}
-      </div>
-    </div>
-  </ModalPortal>
-);
-
 const inputClass =
   'w-full px-3 py-2.5 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]/20 focus:border-[#092B9C] dark:focus:border-blue-500';
 
-const cancelBtnClass =
-  'flex-1 py-2.5 text-sm font-bold text-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 hover:border-slate-300 dark:hover:border-slate-500 transition-colors duration-150';
-
-const saveBtnClass =
-  'flex-1 py-2.5 text-sm font-bold bg-[#092B9C] dark:bg-blue-600 text-white rounded-lg hover:bg-blue-800 dark:hover:bg-blue-700 transition-colors duration-150 disabled:opacity-50';
+const selectClass =
+  'w-full px-3 py-2.5 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]/20 focus:border-[#092B9C] dark:focus:border-blue-500';
 
 const StudentProfilePage = () => {
-  const { currentUser, setCurrentUser, students, departments, showToast } = useContext(AppContext);
+  const { currentUser, setCurrentUser, students, setStudents, courses, departments, yearLevels, showToast } = useContext(AppContext);
   const isStudent = currentUser?.roleType === 'Student';
   const student = isStudent ? (students.find(s => s.id === currentUser?.id) || currentUser) : currentUser;
 
@@ -58,6 +37,15 @@ const StudentProfilePage = () => {
   const [keyForm, setKeyForm] = useState({ currentPassword: '', newKey: '' });
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [changingKey, setChangingKey] = useState(false);
+
+  const [showAcademicModal, setShowAcademicModal] = useState(false);
+  const [savingAcademic, setSavingAcademic] = useState(false);
+  const [academicForm, setAcademicForm] = useState({ course: '', yearLevel: '' });
+
+  const previewDept = useMemo(
+    () => getDepartmentForCourse(academicForm.course, departments),
+    [academicForm.course, departments]
+  );
 
   const isSignatory = currentUser?.roleType === 'Signatory';
   const isValidator = currentUser?.roleType === 'Validator';
@@ -72,6 +60,56 @@ const StudentProfilePage = () => {
   const closeKeyModal = () => {
     setShowKeyModal(false);
     setKeyForm({ currentPassword: '', newKey: '' });
+  };
+
+  const openAcademicModal = () => {
+    setAcademicForm({
+      course: student?.course || '',
+      yearLevel: student?.yearLevel || '',
+    });
+    setShowAcademicModal(true);
+  };
+
+  const closeAcademicModal = () => {
+    setShowAcademicModal(false);
+    setAcademicForm({ course: '', yearLevel: '' });
+  };
+
+  const handleSaveAcademic = async () => {
+    if (!academicForm.course) return showToast('Please select a course.', 'error');
+    if (!academicForm.yearLevel) return showToast('Please select a year level.', 'error');
+
+    const assignedDept = previewDept?.code || 'Unassigned';
+    const courseChanged = academicForm.course !== student?.course;
+    const yearChanged = academicForm.yearLevel !== student?.yearLevel;
+
+    if (!courseChanged && !yearChanged) {
+      closeAcademicModal();
+      return showToast('No changes to save.');
+    }
+
+    const updatePayload = {
+      course: academicForm.course,
+      yearLevel: academicForm.yearLevel,
+      dept: assignedDept,
+    };
+
+    if (yearChanged) {
+      const baseDate = student?.signup_date || new Date().toISOString().split('T')[0];
+      updatePayload.expiration_date = computeExpirationDate(baseDate, academicForm.yearLevel);
+    }
+
+    setSavingAcademic(true);
+    const { error } = await supabase.from('students').update(updatePayload).eq('id', student.id);
+    setSavingAcademic(false);
+
+    if (error) return showToast('Failed to update academic info: ' + error.message, 'error');
+
+    const updatedStudent = { ...student, ...updatePayload };
+    setStudents(students.map(s => (s.id === student.id ? updatedStudent : s)));
+    setCurrentUser({ ...currentUser, ...updatePayload });
+    showToast('Course and year level updated successfully!');
+    closeAcademicModal();
   };
 
   const handleChangePassword = async () => {
@@ -110,15 +148,18 @@ const StudentProfilePage = () => {
     closeKeyModal();
   };
 
+  const studentDept = useMemo(() => (
+    getDepartmentForCourse(student?.course, departments)
+      || departments.find(d => (d.code || '').toLowerCase() === (student?.department || '').toLowerCase())
+      || departments.find(d => (d.name || '').toLowerCase() === (student?.dept || '').toLowerCase())
+  ), [student?.course, student?.department, student?.dept, departments]);
+
   let fields = [];
   let displayName = student?.name || '—';
   let subtitle = '';
   let highlights = [];
 
   if (isStudent) {
-    const studentDept = departments.find(d => d.assignedCourses?.includes(student?.course))
-      || departments.find(d => (d.code || '').toLowerCase() === (student?.department || '').toLowerCase())
-      || departments.find(d => (d.name || '').toLowerCase() === (student?.dept || '').toLowerCase());
 
     const createdDate = student?.signup_date
       ? new Date(student.signup_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
@@ -251,8 +292,52 @@ const StudentProfilePage = () => {
             </dl>
           </Card>
 
+          <div className="space-y-6 h-fit xl:sticky xl:top-6">
+          {isStudent && (
+            <Card className="!p-0 overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800">
+                <h2 className="font-bold text-slate-900 dark:text-white">Academic enrollment</h2>
+                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Update your course and year level</p>
+              </div>
+              <div className="p-4 space-y-3">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-4 space-y-2">
+                  <div className="flex justify-between gap-3 text-sm">
+                    <span className="text-slate-500 dark:text-slate-400">Course</span>
+                    <span className="font-semibold text-slate-900 dark:text-white text-right">
+                      {courses.find(c => c.code === student?.course)?.name || student?.course || '—'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-3 text-sm">
+                    <span className="text-slate-500 dark:text-slate-400">Year level</span>
+                    <span className="font-semibold text-slate-900 dark:text-white">{student?.yearLevel || '—'}</span>
+                  </div>
+                  <div className="flex justify-between gap-3 text-sm">
+                    <span className="text-slate-500 dark:text-slate-400">Department</span>
+                    <span className="font-semibold text-slate-900 dark:text-white text-right">
+                      {studentDept?.name || resolveStudentDeptCode(student, departments) || 'Not assigned'}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={openAcademicModal}
+                  className="w-full flex items-center gap-4 p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#092B9C]/30 dark:hover:border-blue-500/40 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition group text-left"
+                >
+                  <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 group-hover:bg-[#092B9C]/10 dark:group-hover:bg-blue-900/30 flex items-center justify-center transition">
+                    <BookIcon className="w-5 h-5 text-slate-600 dark:text-slate-300 group-hover:text-[#092B9C] dark:group-hover:text-blue-400 transition" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-slate-900 dark:text-white">Course & year level</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Department updates automatically with your course</p>
+                  </div>
+                  <span className="text-xs font-bold text-[#092B9C] dark:text-blue-400 shrink-0">Update</span>
+                </button>
+              </div>
+            </Card>
+          )}
+
           {/* Security */}
-          <Card className="!p-0 overflow-hidden h-fit xl:sticky xl:top-6">
+          <Card className="!p-0 overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800">
               <h2 className="font-bold text-slate-900 dark:text-white">Security</h2>
               <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Manage your login credentials</p>
@@ -291,39 +376,105 @@ const StudentProfilePage = () => {
               )}
             </div>
           </Card>
+          </div>
         </div>
       </div>
 
-      {showPwModal && (
-        <SecurityModal title="Change password" onClose={closePwModal}>
-          <div className="space-y-3">
-            <input type="password" placeholder="Current password" value={pwForm.current} onChange={e => setPwForm({ ...pwForm, current: e.target.value })} className={inputClass} autoFocus />
-            <input type="password" placeholder="New password (min. 8 characters)" value={pwForm.newPw} onChange={e => setPwForm({ ...pwForm, newPw: e.target.value })} className={inputClass} />
-            <input type="password" placeholder="Confirm new password" value={pwForm.confirm} onChange={e => setPwForm({ ...pwForm, confirm: e.target.value })} className={inputClass} />
-            <div className="flex gap-2 pt-2">
-              <button type="button" onClick={closePwModal} className={cancelBtnClass}>Cancel</button>
-              <button type="button" onClick={handleChangePassword} disabled={changingPw} className={saveBtnClass}>
-                {changingPw ? 'Saving…' : 'Save'}
-              </button>
-            </div>
-          </div>
-        </SecurityModal>
-      )}
+      <FormModal
+        isOpen={showPwModal}
+        onClose={closePwModal}
+        title="Change Password"
+        subtitle="Enter your current password and choose a new one."
+        icon={KeyIcon}
+        onCancel={closePwModal}
+        onConfirm={handleChangePassword}
+        confirmText={changingPw ? 'Saving…' : 'Save'}
+        confirmDisabled={changingPw}
+        loading={changingPw}
+      >
+        <div className="space-y-3">
+          <input type="password" placeholder="Current password" value={pwForm.current} onChange={e => setPwForm({ ...pwForm, current: e.target.value })} className={inputClass} autoFocus />
+          <input type="password" placeholder="New password (min. 8 characters)" value={pwForm.newPw} onChange={e => setPwForm({ ...pwForm, newPw: e.target.value })} className={inputClass} />
+          <input type="password" placeholder="Confirm new password" value={pwForm.confirm} onChange={e => setPwForm({ ...pwForm, confirm: e.target.value })} className={inputClass} />
+        </div>
+      </FormModal>
 
-      {showKeyModal && (
-        <SecurityModal title="Change secret key" onClose={closeKeyModal}>
-          <div className="space-y-3">
-            <input type="password" placeholder="Current password" value={keyForm.currentPassword} onChange={e => setKeyForm({ ...keyForm, currentPassword: e.target.value })} className={inputClass} autoFocus />
-            <input type="text" placeholder="New secret key" value={keyForm.newKey} onChange={e => setKeyForm({ ...keyForm, newKey: e.target.value })} className={`${inputClass} font-mono`} />
-            <div className="flex gap-2 pt-2">
-              <button type="button" onClick={closeKeyModal} className={cancelBtnClass}>Cancel</button>
-              <button type="button" onClick={handleChangeSecretKey} disabled={changingKey} className={saveBtnClass}>
-                {changingKey ? 'Saving…' : 'Save'}
-              </button>
-            </div>
+      <FormModal
+        isOpen={showAcademicModal}
+        onClose={closeAcademicModal}
+        title="Update Course & Year Level"
+        subtitle="Your department is assigned automatically based on your selected course."
+        icon={BookIcon}
+        onCancel={closeAcademicModal}
+        onConfirm={handleSaveAcademic}
+        confirmText={savingAcademic ? 'Saving…' : 'Save Changes'}
+        confirmDisabled={savingAcademic || !academicForm.course || !academicForm.yearLevel}
+        loading={savingAcademic}
+      >
+        <div className="space-y-4">
+          <div>
+            <label className={modalLabelClass}>Course</label>
+            <select
+              value={academicForm.course}
+              onChange={e => setAcademicForm({ ...academicForm, course: e.target.value })}
+              className={selectClass}
+            >
+              <option value="" disabled>Select course</option>
+              {courses.map(c => (
+                <option key={c.id || c.code} value={c.code}>
+                  {c.name} ({c.code})
+                </option>
+              ))}
+            </select>
           </div>
-        </SecurityModal>
-      )}
+
+          <div>
+            <label className={modalLabelClass}>Year level</label>
+            <select
+              value={academicForm.yearLevel}
+              onChange={e => setAcademicForm({ ...academicForm, yearLevel: e.target.value })}
+              className={selectClass}
+            >
+              <option value="" disabled>Select year level</option>
+              {yearLevels.map(y => (
+                <option key={y} value={y}>{y}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="rounded-2xl border border-blue-200/70 dark:border-blue-800/40 bg-gradient-to-br from-blue-50 via-white to-blue-50 dark:from-blue-950/30 dark:via-slate-900 dark:to-blue-950/20 p-4">
+            <p className="text-xs font-black uppercase tracking-widest text-blue-700/80 dark:text-blue-400 mb-2">
+              Assigned department
+            </p>
+            <p className="font-bold text-slate-800 dark:text-white">
+              {previewDept?.name || (academicForm.course ? 'Unassigned' : 'Select a course first')}
+            </p>
+            {previewDept?.code && (
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1">
+                Code: {previewDept.code}
+              </p>
+            )}
+          </div>
+        </div>
+      </FormModal>
+
+      <FormModal
+        isOpen={showKeyModal}
+        onClose={closeKeyModal}
+        title="Change Secret Key"
+        subtitle="Verify your password and set a new secret key."
+        icon={ShieldIcon}
+        onCancel={closeKeyModal}
+        onConfirm={handleChangeSecretKey}
+        confirmText={changingKey ? 'Saving…' : 'Save'}
+        confirmDisabled={changingKey}
+        loading={changingKey}
+      >
+        <div className="space-y-3">
+          <input type="password" placeholder="Current password" value={keyForm.currentPassword} onChange={e => setKeyForm({ ...keyForm, currentPassword: e.target.value })} className={inputClass} autoFocus />
+          <input type="text" placeholder="New secret key" value={keyForm.newKey} onChange={e => setKeyForm({ ...keyForm, newKey: e.target.value })} className={`${inputClass} font-mono`} />
+        </div>
+      </FormModal>
     </>
   );
 };

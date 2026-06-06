@@ -4,7 +4,8 @@ import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import * as XLSX from 'xlsx';
 import { Card } from '../../components/Navigation';
-import { Modal, ModalPortal } from '../../components/Navigation';
+import { FormModal, ModalFooter } from '../../components/Navigation';
+import { CalendarIcon, FileCheckIcon, UserIcon } from '../../icons';
 import { TablePagination } from '../../components/TablePagination';
 import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays, resolveStudentDeptCode, getDeptFilterToggleNext } from '../../utils/helpers';
 import { buildTestStudents, isTestStudentId, paginateList, TEST_STUDENT_COUNT, TEST_STUDENT_PASSWORD } from '../../utils/seedTestStudents';
@@ -38,15 +39,23 @@ const EditDaysModal = ({ student, onClose, onConfirm }) => {
   }
 
   return (
-    <ModalPortal>
-      <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.45)' }} className="flex items-center justify-center p-4 animate-fade-in">
-        <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-[0_30px_60px_rgba(0,0,0,0.18)] border border-slate-200/50 dark:border-slate-800/50">
-          <h2 className="text-2xl font-black text-slate-800 dark:text-white mb-1">Edit Remaining Days</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">
-            Adjust <span className="font-bold text-slate-700 dark:text-white">{student.name}</span>'s remaining days.
-          </p>
-          
-          <div className="space-y-4 mb-8">
+    <FormModal
+      isOpen
+      onClose={onClose}
+      title="Edit Days Active"
+      subtitle={`Adjust remaining days for ${student.name}.`}
+      icon={CalendarIcon}
+      footer={
+        <ModalFooter
+          onCancel={onClose}
+          onConfirm={() => onConfirm(student, parseInt(days || 0))}
+          cancelText="Cancel"
+          confirmText="Apply Changes"
+          confirmDisabled={!isValid}
+        />
+      }
+    >
+          <div className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Adjust Days</label>
               <div className="flex items-center gap-3">
@@ -72,20 +81,7 @@ const EditDaysModal = ({ student, onClose, onConfirm }) => {
               </div>
             </div>
           </div>
-
-          <div className="flex gap-4">
-            <button onClick={onClose} className="flex-1 py-4 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-2xl hover:bg-slate-200 transition">Cancel</button>
-            <button 
-              disabled={!isValid}
-              onClick={() => onConfirm(student, parseInt(days || 0))} 
-              className={`flex-1 py-4 text-white font-bold rounded-2xl shadow-xl transition ${isValid ? 'bg-[#092B9C] hover:bg-blue-800' : 'bg-slate-300 dark:bg-slate-700 opacity-50 cursor-not-allowed'}`}
-            >
-              Apply Changes
-            </button>
-          </div>
-        </div>
-      </div>
-    </ModalPortal>
+    </FormModal>
   );
 };
 const isStudentOfficeCleared = (student, office) => {
@@ -172,20 +168,24 @@ const EditClearanceModal = ({ student, offices, onClose, onConfirm }) => {
   };
 
   return (
-    <ModalPortal>
-      <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.60)', transition: 'opacity 0.2s ease' }} className="flex items-start justify-center p-4 py-8 overflow-y-auto animate-fade-in">
-        <div className="w-full max-w-4xl bg-slate-50 dark:bg-[#0a0f1c] p-6 sm:p-8 rounded-[2rem] shadow-[0_30px_60px_rgba(0,0,0,0.3)] border border-slate-200/50 dark:border-slate-800/50 my-auto">
-          
-          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
-            <div>
-              <h2 className="text-3xl font-black text-slate-800 dark:text-white mb-1 flex items-center gap-3">
-                <span className="w-10 h-10 rounded-xl bg-purple-100 dark:bg-purple-900/40 text-purple-600 flex items-center justify-center border border-purple-200 dark:border-purple-800">❖</span>
-                Clearance Editor
-              </h2>
-              <p className="text-slate-500 dark:text-slate-400">
-                Manage signature cards for <span className="font-bold text-slate-700 dark:text-gray-200">{student.name}</span> ({student.id})
-              </p>
-            </div>
+    <FormModal
+      isOpen
+      onClose={onClose}
+      title="Edit Clearance Status"
+      subtitle={`Manage signature cards for ${student.name} (${student.id}).`}
+      icon={FileCheckIcon}
+      size="4xl"
+      scrollable
+      footer={
+        <ModalFooter
+          onCancel={onClose}
+          onConfirm={handleApply}
+          cancelText="Cancel"
+          confirmText="Save Clearance Changes"
+        />
+      }
+    >
+          <div className="flex flex-col md:flex-row justify-end items-stretch md:items-center gap-4">
             <div className="flex gap-2 w-full md:w-auto">
               <button onClick={handleSignAll} className="flex-1 md:flex-none px-4 py-2 bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400 font-bold rounded-xl hover:bg-emerald-200 transition text-sm flex items-center justify-center gap-2">✓ Sign All</button>
               <button onClick={handleRevokeAll} className="flex-1 md:flex-none px-4 py-2 bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-400 font-bold rounded-xl hover:bg-rose-200 transition text-sm flex items-center justify-center gap-2">✕ Revoke All</button>
@@ -226,13 +226,7 @@ const EditClearanceModal = ({ student, offices, onClose, onConfirm }) => {
             {offices.length === 0 && <div className="col-span-full p-12 text-center italic text-slate-400 font-bold border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-3xl">No clearance offices configured in the system.</div>}
           </div>
 
-          <div className="flex gap-4 pt-6 mt-4 border-t border-slate-200 dark:border-slate-800/80">
-            <button onClick={onClose} className="flex-1 py-4 bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold rounded-2xl hover:bg-slate-300 dark:hover:bg-slate-700 transition">Cancel Setup</button>
-            <button onClick={handleApply} className="flex-[2] py-4 bg-[#092B9C] text-white font-black text-lg rounded-2xl shadow-xl hover:bg-blue-800 hover:-translate-y-1 transition-all">Save Clearance Changes</button>
-          </div>
-        </div>
-      </div>
-    </ModalPortal>
+    </FormModal>
   );
 };
 
@@ -805,14 +799,18 @@ const StudentsPage = () => {
         return <EditClearanceModal student={clearanceModal} offices={effectiveOffices} onClose={() => setClearanceModal(null)} onConfirm={handleConfirmClearance} />;
       })()}
 
-      {showModal && (
-        <ModalPortal>
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.30)', transition: 'opacity 0.2s ease', overflowY: 'auto' }} className="flex items-start sm:items-center justify-center p-4 py-6 animate-fade-in">
-          <div className="w-full max-w-2xl bg-white dark:bg-slate-900 p-5 sm:p-8 rounded-[2rem] shadow-[0_30px_60px_rgba(0,0,0,0.12)] border border-slate-200/50 dark:border-slate-800/50 my-auto">
-            <h2 className="text-2xl font-black mb-2 text-slate-800 dark:text-white">{editingId ? 'Edit Student Account' : 'Add New Student Account'}</h2>
-            <p className="text-slate-600 dark:text-slate-300 mb-6">Modify demographic data, login credentials, or official status.</p>
-            
-            <div className="flex flex-col gap-6 mb-8 text-slate-800 dark:text-slate-200">
+      <FormModal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title={editingId ? 'Edit Student Account' : 'Add Student'}
+        subtitle="Modify demographic data, login credentials, or official status."
+        icon={UserIcon}
+        size="2xl"
+        onCancel={() => setShowModal(false)}
+        onConfirm={handleSave}
+        confirmText={editingId ? 'Save Changes' : 'Create Account'}
+      >
+            <div className="flex flex-col gap-6 text-slate-800 dark:text-slate-200 max-h-[55vh] overflow-y-auto pr-1">
               
               {/* Identity Group */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 dark:bg-slate-800/40 p-5 rounded-2xl border border-slate-200 dark:border-slate-700/50">
@@ -881,15 +879,7 @@ const StudentsPage = () => {
               </div>
 
             </div>
-            
-            <div className="flex gap-4">
-              <button onClick={() => setShowModal(false)} className="flex-1 py-3 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-600 transition">Cancel</button>
-              <button onClick={handleSave} className="flex-1 py-3 bg-[#092B9C] text-white font-bold rounded-xl shadow-md hover:bg-blue-800 transition">{editingId ? 'Save Changes' : 'Create Account'}</button>
-            </div>
-          </div>
-        </div>
-        </ModalPortal>
-      )}
+      </FormModal>
 
       {/* Edit Days Modal */}
       {extendModal && (

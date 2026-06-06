@@ -1,16 +1,8 @@
 import React, { useContext, useMemo, useState } from 'react';
-import ReactDOM from 'react-dom';
-import { CheckCircleIcon, AlertTriangleIcon, FileCheckIcon, BuildingIcon, UsersIcon } from '../../icons';
+import { CheckCircleIcon, AlertTriangleIcon, FileCheckIcon, BuildingIcon, UsersIcon, LockIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
-import { Card } from '../../components/Navigation';
+import { Card, FormModal, modalLabelClass } from '../../components/Navigation';
 import { getScopedOfficeName } from '../../utils/helpers';
-
-// Lock icon (inline SVG — no extra import needed)
-const LockIcon = ({ className }) => (
-  <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-  </svg>
-);
 
 const StudentDashboardPage = () => {
   const { currentUser, offices, officeCategories, requirements, students, departments, signatories, officeDependencies, isOfficeLocked, getOfficeDependencyList } = useContext(AppContext);
@@ -259,84 +251,53 @@ const StudentDashboardPage = () => {
 
       <p className="text-xs text-slate-400 text-center mt-4">● Mandatory &nbsp;|&nbsp; ○ Optional &nbsp;— Red asterisk (*) marks strictly required items</p>
 
-      {/* ── Locked Office Detail Modal (Portal — covers full screen) ── */}
-      {lockedModal && ReactDOM.createPortal(
-        <div
-          style={{ position: 'fixed', inset: 0, zIndex: 99999, background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(3px)' }}
-          className="flex items-center justify-center p-4 sm:p-6 animate-fade-in"
-          onClick={() => setLockedModal(null)}
-        >
-          <div
-            className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl shadow-[0_32px_80px_rgba(0,0,0,0.5)] overflow-hidden border border-slate-200/60 dark:border-slate-700/60 max-h-[90vh] flex flex-col"
-            onClick={e => e.stopPropagation()}
+      <FormModal
+        isOpen={!!lockedModal}
+        onClose={() => setLockedModal(null)}
+        title={lockedModal?.office || 'Office Locked'}
+        subtitle={lockedModal ? `${lockedModal.pendingCount} prerequisite office${lockedModal.pendingCount === 1 ? '' : 's'} remaining before this office can be cleared.` : 'This office requires prerequisites before it can be cleared.'}
+        icon={LockIcon}
+        size="2xl"
+        footer={
+          <button
+            type="button"
+            onClick={() => setLockedModal(null)}
+            className="w-full py-3 text-white font-bold rounded-2xl shadow-lg shadow-blue-900/20 transition bg-blue-600 hover:bg-blue-700"
           >
-            {/* ── Gradient Header ── */}
-            <div style={{ background: 'linear-gradient(135deg, #1e293b 0%, #334155 100%)' }} className="px-5 sm:px-8 pt-6 pb-5 flex-shrink-0">
-              <div className="flex items-center gap-3 sm:gap-4">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/10 flex items-center justify-center flex-shrink-0">
-                  <LockIcon className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <h3 className="text-base sm:text-xl font-black text-white leading-tight">{lockedModal.office}</h3>
-                  <p className="text-xs sm:text-sm text-slate-400 font-medium mt-0.5 hidden sm:block">This office requires prerequisites before it can be cleared</p>
-                </div>
-                <span className="text-xs font-bold px-2.5 sm:px-3 py-1 sm:py-1.5 bg-amber-400/20 text-amber-300 rounded-full border border-amber-400/30 flex-shrink-0 whitespace-nowrap">
-                  {lockedModal.pendingCount} remaining
-                </span>
-              </div>
+            Got it
+          </button>
+        }
+      >
+        <p className={modalLabelClass}>Clear these offices first</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[50vh] overflow-y-auto pr-1">
+          {(lockedModal?.dependencies || []).map((dep, i) => (
+            <div
+              key={dep.name}
+              className={`flex items-center gap-2.5 px-3.5 py-2.5 border rounded-xl ${
+                dep.cleared
+                  ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800/50'
+                  : 'bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/50'
+              }`}
+            >
+              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black flex-shrink-0 ${
+                dep.cleared
+                  ? 'bg-emerald-200 dark:bg-emerald-800 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-amber-200 dark:bg-amber-800 text-amber-700 dark:text-amber-300'
+              }`}>
+                {dep.cleared ? '✓' : (i + 1)}
+              </span>
+              <span className={`font-bold text-sm leading-snug ${
+                dep.cleared
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-slate-700 dark:text-slate-200'
+              }`}>{dep.name}</span>
             </div>
-
-            {/* ── Body (scrollable if many offices) ── */}
-            <div className="px-5 sm:px-8 py-5 overflow-y-auto">
-              <p className="text-xs font-black uppercase tracking-widest text-slate-400 dark:text-slate-500 mb-3">
-                Clear these offices first
-              </p>
-
-              {/* Responsive grid: 1-col mobile → 2-col sm → 3-col lg */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {(lockedModal.dependencies || []).map((dep, i) => (
-                  <div
-                    key={dep.name}
-                    className={`flex items-center gap-2.5 px-3.5 py-2.5 border rounded-xl ${
-                      dep.cleared 
-                        ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800/50' 
-                        : 'bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/50'
-                    }`}
-                  >
-                    <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black flex-shrink-0 ${
-                      dep.cleared 
-                        ? 'bg-emerald-200 dark:bg-emerald-800 text-emerald-700 dark:text-emerald-300' 
-                        : 'bg-amber-200 dark:bg-amber-800 text-amber-700 dark:text-amber-300'
-                    }`}>
-                      {dep.cleared ? '✓' : (i + 1)}
-                    </span>
-                    <span className={`font-bold text-sm leading-snug ${
-                      dep.cleared
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-slate-700 dark:text-slate-200'
-                    }`}>{dep.name}</span>
-                  </div>
-                ))}
-              </div>
-
-              <p className="text-xs text-slate-400 dark:text-slate-500 mt-4 text-center leading-relaxed">
-                Complete all offices above to unlock <span className="font-bold text-slate-600 dark:text-slate-300">{lockedModal.office}</span>.
-              </p>
-            </div>
-
-            {/* ── Footer ── */}
-            <div className="px-5 sm:px-8 pb-5 sm:pb-7 flex-shrink-0">
-              <button
-                onClick={() => setLockedModal(null)}
-                className="w-full py-3 sm:py-3.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-2xl transition text-sm"
-              >
-                Got it
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          ))}
+        </div>
+        <p className="text-xs text-slate-400 dark:text-slate-500 text-center leading-relaxed">
+          Complete all offices above to unlock <span className="font-bold text-slate-600 dark:text-slate-300">{lockedModal?.office}</span>.
+        </p>
+      </FormModal>
     </div>
   );
 };

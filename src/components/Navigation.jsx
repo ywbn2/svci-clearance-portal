@@ -1,5 +1,4 @@
 import React, { useState, useContext } from 'react';
-import ReactDOM from 'react-dom';
 import { Routes, Route, Navigate, useNavigate, useLocation, Link, Outlet } from 'react-router-dom';
 import { DashboardIcon, StudentsIcon, PenIcon, ShieldIcon, BookIcon, BuildingIcon, FileCheckIcon, FileTextIcon, SunIcon, MoonIcon, CheckCircleIcon, XCircleIcon, CalendarIcon, UserIcon, LockIcon, UsersIcon } from '../icons';
 import { AppContext } from '../context/AppContext';
@@ -14,40 +13,16 @@ export const Card = React.memo(({ children, className = "" }) => (
 ));
 Card.displayName = 'Card';
 
-// ModalPortal: Renders any modal content directly into document.body,
-// bypassing parent CSS transforms/filters that trap position:fixed elements.
-
-export const ModalPortal = ({ children }) => {
-  const { darkMode } = useContext(AppContext);
-  if (typeof document === 'undefined') return null;
-  return ReactDOM.createPortal(
-    <div className={darkMode ? 'dark' : ''} style={{ position: 'fixed', inset: 0, zIndex: 9999 }}>
-      {children}
-    </div>,
-    document.body
-  );
-};
-
-export const Modal = ({ isOpen, title, text, confirmText, onConfirm, onCancel, isDanger }) => {
-  if (!isOpen) return null;
-  return (
-    <ModalPortal>
-      <div
-        className="flex items-center justify-center p-4 animate-fade-in bg-black/30 dark:bg-black/60"
-        style={{ position: 'fixed', inset: 0, transition: 'opacity 0.2s ease' }}
-      >
-        <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-[0_30px_60px_rgba(0,0,0,0.18)] border border-slate-200/50 dark:border-slate-800/50">
-          <h2 className={`text-2xl font-black mb-2 ${isDanger ? 'text-rose-600 dark:text-rose-500' : 'text-slate-800 dark:text-white'}`}>{title}</h2>
-          <p className="text-slate-600 dark:text-slate-400 mb-6">{text}</p>
-          <div className="flex gap-4">
-            <button onClick={onCancel} className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-white font-bold rounded-2xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors duration-150">Cancel</button>
-            <button onClick={onConfirm} className={`flex-1 py-3 text-white font-bold rounded-2xl shadow-md transition ${isDanger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-[#092B9C] hover:bg-blue-800'}`}>{confirmText}</button>
-          </div>
-        </div>
-      </div>
-    </ModalPortal>
-  );
-};
+export {
+  ModalPortal,
+  Modal,
+  FormModal,
+  SecretKeyModal,
+  ModalFooter,
+  ModalTarget,
+  modalLabelClass,
+  modalInputClass,
+} from './PortalModal';
 
 // --- PAGE COMPONENTS ---
 
@@ -98,7 +73,14 @@ export const Sidebar = ({ isOpen, onClose }) => {
         <button onClick={onClose} className="md:hidden text-white/70 hover:text-white p-1 absolute top-3 right-3">
           <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
         </button>
-        <img src={logoImg} alt="College Logo" className="w-16 h-16 object-contain drop-shadow-lg" />
+        <Link
+          to="/"
+          onClick={onClose}
+          className="rounded-xl transition hover:opacity-90 hover:scale-[1.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+          aria-label="Go to home"
+        >
+          <img src={logoImg} alt="College Logo" className="w-16 h-16 object-contain drop-shadow-lg" />
+        </Link>
         <div>
           <h1 className="text-xl font-black tracking-wider text-white">Clearance Portal</h1>
           <p className="text-[9px] font-bold text-blue-200 mt-0.5 opacity-90 uppercase tracking-widest leading-relaxed">Saint Vincent's College Incorporated</p>
@@ -114,8 +96,35 @@ export const Sidebar = ({ isOpen, onClose }) => {
       </nav>
 
       <div className="p-4 border-t border-white/10 dark:border-slate-800 space-y-3 bg-[#07227d] dark:bg-slate-900/50">
-        <button onClick={() => setDarkMode(!darkMode)} className="w-full p-3 rounded-lg bg-black/20 hover:bg-black/40 dark:bg-white/10 dark:hover:bg-white/20 transition flex items-center justify-center gap-2 font-bold text-sm">
-          {darkMode ? <><SunIcon className="w-4 h-4"/> Light Mode</> : <><MoonIcon className="w-4 h-4"/> Dark Mode</>}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={darkMode}
+          aria-label="Toggle dark mode"
+          onClick={() => setDarkMode(!darkMode)}
+          className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg bg-black/20 dark:bg-white/10 hover:bg-black/30 dark:hover:bg-white/15 transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/50 cursor-pointer"
+        >
+          <div className="flex items-center gap-2 min-w-0 pointer-events-none">
+            {darkMode ? (
+              <MoonIcon className="w-4 h-4 text-blue-200 shrink-0" />
+            ) : (
+              <SunIcon className="w-4 h-4 text-amber-200 shrink-0" />
+            )}
+            <span className="text-sm font-bold text-white/90 truncate">
+              {darkMode ? 'Dark mode' : 'Light mode'}
+            </span>
+          </div>
+          <div
+            className={`relative shrink-0 w-11 h-6 rounded-full transition-colors duration-200 pointer-events-none ${
+              darkMode ? 'bg-blue-400' : 'bg-white/25'
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-200 ${
+                darkMode ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </div>
         </button>
         <div className="text-sm text-blue-200 text-center">
           {currentUser?.roleType === 'Student'

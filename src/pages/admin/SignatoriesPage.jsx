@@ -4,7 +4,7 @@ import { supabase } from '../../supabaseClient';
 import { DashboardIcon, StudentsIcon, PenIcon, ShieldIcon, BookIcon, BuildingIcon, FileCheckIcon, FileTextIcon, SunIcon, MoonIcon, CheckCircleIcon, XCircleIcon, AlertTriangleIcon, CalendarIcon, UserIcon, KeyIcon, LogOutIcon, EyeIcon, EyeOffIcon, PlusIcon, SaveIcon, Trash2Icon, FileSignatureIcon, UploadIcon, DownloadIcon, ChevronRightIcon, SearchIcon, MenuIcon, XIcon, SettingsIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
-import { Modal, ModalPortal } from '../../components/Navigation';
+import { FormModal } from '../../components/Navigation';
 import { getScopedOfficeName } from '../../utils/helpers';
 import bcrypt from 'bcryptjs';
 
@@ -630,13 +630,17 @@ const SignatoriesPage = () => {
         </div>
       </Card>
 
-      {showAddOffice && (
-        <ModalPortal>
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.30)', transition: 'opacity 0.2s ease', overflowY: 'auto' }} className="flex items-start sm:items-center justify-center p-4 py-6 animate-fade-in">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-[2rem] shadow-[0_30px_60px_rgba(0,0,0,0.12)] border border-slate-200/50 dark:border-slate-800/50 transform transition-opacity duration-200 ease-in-out">
-            <h2 className="text-2xl font-black mb-2 text-slate-800 dark:text-white">Add New Office</h2>
-            <p className="text-slate-600 dark:text-slate-300 mb-4">Create a new clearance office.</p>
-            <div className="mb-4">
+      <FormModal
+        isOpen={showAddOffice}
+        onClose={() => setShowAddOffice(false)}
+        title="Add New Office"
+        subtitle="Create a new clearance office."
+        icon={BuildingIcon}
+        onCancel={() => setShowAddOffice(false)}
+        onConfirm={handleAddOffice}
+        confirmText="Save Office"
+      >
+            <div>
               <span className="text-xs font-bold text-slate-500 uppercase">Existing Offices</span>
               <div className="flex flex-wrap gap-2 mt-2 max-h-32 overflow-y-auto p-3 bg-slate-50 dark:bg-slate-900/50 rounded-xl border border-slate-200 dark:border-slate-700 shadow-inner">
                 {offices.map(o => <span key={o} className="text-xs font-bold bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300 px-2 py-1 rounded truncate max-w-[200px]" title={o}>{o}</span>)}
@@ -651,22 +655,19 @@ const SignatoriesPage = () => {
                 <option value="SSG Clearance">SSG Clearance</option>
               </select>
             </div>
-            <div className="flex gap-4">
-              <button onClick={() => setShowAddOffice(false)} className="flex-1 py-3 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-600 transition">Cancel</button>
-              <button onClick={handleAddOffice} className="flex-1 py-3 bg-[#092B9C] text-white font-bold rounded-xl shadow-md hover:bg-blue-800 transition">Save Office</button>
-            </div>
-          </div>
-        </div>
-        </ModalPortal>
-      )}
+      </FormModal>
 
-      {showSigModal && (
-        <ModalPortal>
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.30)', transition: 'opacity 0.2s ease', overflowY: 'auto' }} className="flex items-start sm:items-center justify-center p-4 py-6 animate-fade-in">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-[2rem] shadow-[0_30px_60px_rgba(0,0,0,0.12)] border border-slate-200/50 dark:border-slate-800/50 transform transition-opacity duration-200 ease-in-out">
-            <h2 className="text-2xl font-black mb-2 text-slate-800 dark:text-white">{editingSigId ? 'Edit Account' : (sigFormData.role === 'Validator' ? 'Add Validator Account' : 'Add Signatory Account')}</h2>
-            <p className="text-slate-600 dark:text-slate-300 mb-6">{editingSigId ? 'Update signatory details.' : 'Create a new personnel account and assign to an office.'}</p>
-            <div className="space-y-4 mb-6">
+      <FormModal
+        isOpen={showSigModal}
+        onClose={() => setShowSigModal(false)}
+        title={editingSigId ? 'Edit Account' : (sigFormData.role === 'Validator' ? 'Add Validator Account' : 'Add Signatory Account')}
+        subtitle={editingSigId ? 'Update signatory details.' : 'Create a new personnel account and assign to an office.'}
+        icon={PenIcon}
+        onCancel={() => setShowSigModal(false)}
+        onConfirm={handleSaveSignatory}
+        confirmText={editingSigId ? 'Save Changes' : 'Create Account'}
+      >
+            <div className="space-y-4">
               <input type="email" placeholder="Email Address" value={sigFormData.email} onChange={e => setSigFormData({...sigFormData, email: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
               <div className="relative">
                 <input type={showPassword ? "text" : "password"} placeholder="Password" value={sigFormData.password} onChange={e => setSigFormData({...sigFormData, password: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C] pr-16" />
@@ -799,14 +800,7 @@ const SignatoriesPage = () => {
                 <input type="text" placeholder="e.g. SIGN-2024-LIB" value={sigFormData.secret_key} onChange={e => setSigFormData({...sigFormData, secret_key: e.target.value})} className="w-full p-3 border border-amber-300 dark:border-amber-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500 font-mono tracking-widest" />
               </div>
             </div>
-            <div className="flex gap-4">
-              <button onClick={() => setShowSigModal(false)} className="flex-1 py-3 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-600 transition">Cancel</button>
-              <button onClick={handleSaveSignatory} className="flex-1 py-3 bg-[#092B9C] text-white font-bold rounded-xl shadow-md hover:bg-blue-800 transition">{editingSigId ? 'Save Changes' : 'Create Account'}</button>
-            </div>
-          </div>
-        </div>
-        </ModalPortal>
-      )}
+      </FormModal>
     </div>
   );
 };

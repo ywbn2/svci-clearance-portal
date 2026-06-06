@@ -25,8 +25,17 @@ export const getRemainingDays = (expDate) => {
 };
 // ────────────────────────────────────────────────────────────────
 /** Department code for filters/display — matches admin StudentsPage logic. */
+export const getDepartmentCodeForCourse = (courseCode, departments = []) => {
+  const dept = departments.find(d => (d.assignedCourses || []).includes(courseCode));
+  return dept?.code || 'Unassigned';
+};
+
+export const getDepartmentForCourse = (courseCode, departments = []) => {
+  return departments.find(d => (d.assignedCourses || []).includes(courseCode)) || null;
+};
+
 export const resolveStudentDeptCode = (student, departments = []) => {
-  const fromCourse = departments.find(dep => (dep.assignedCourses || []).includes(student.course));
+  const fromCourse = getDepartmentForCourse(student.course, departments);
   if (fromCourse?.code) return fromCourse.code;
   return (student.dept || student.department || '').trim();
 };

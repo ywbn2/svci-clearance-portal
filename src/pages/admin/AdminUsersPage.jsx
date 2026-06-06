@@ -1,8 +1,8 @@
 import React, { useState, useContext } from 'react';
 import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
-import { Card } from '../../components/Navigation';
-import { ModalPortal } from '../../components/Navigation';
+import { Card, FormModal } from '../../components/Navigation';
+import { ShieldIcon } from '../../icons';
 import bcrypt from 'bcryptjs';
 
 const AdminPage = () => {
@@ -156,13 +156,17 @@ const AdminPage = () => {
         </div>
       </Card>
 
-      {showModal && (
-        <ModalPortal>
-          <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.30)', overflowY: 'auto' }} className="flex items-start sm:items-center justify-center p-4 py-6 animate-fade-in">
-            <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-[2rem] shadow-[0_30px_60px_rgba(0,0,0,0.12)] border border-slate-200/50 dark:border-slate-800/50">
-              <h2 className="text-2xl font-black mb-2 text-slate-800 dark:text-white">{editingId ? 'Edit Admin' : (formData.role === 'Super Admin' ? 'Add Super Admin' : 'Add Admin')}</h2>
-              <p className="text-slate-600 dark:text-slate-300 mb-6">{editingId ? 'Modify existing admin permissions.' : 'Create a new admin account.'}</p>
-              <div className="space-y-4 mb-6">
+      <FormModal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title={editingId ? 'Edit Admin' : (formData.role === 'Super Admin' ? 'Add Super Admin' : 'Add Admin')}
+        subtitle={editingId ? 'Modify existing admin permissions.' : 'Create a new admin account.'}
+        icon={ShieldIcon}
+        onCancel={() => setShowModal(false)}
+        onConfirm={handleSave}
+        confirmText={editingId ? 'Save Changes' : (formData.role === 'Super Admin' ? 'Create Super Admin' : 'Create Admin')}
+      >
+              <div className="space-y-4">
                 <input type="text" placeholder="Full Name" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
                 <input type="email" placeholder="Email Address" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
                 <div className="relative">
@@ -185,14 +189,7 @@ const AdminPage = () => {
                   )}
                 </div>
               </div>
-              <div className="flex gap-4">
-                <button onClick={() => setShowModal(false)} className="flex-1 py-3 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-600 transition">Cancel</button>
-                <button onClick={handleSave} className="flex-1 py-3 bg-[#092B9C] text-white font-bold rounded-xl shadow-md hover:bg-blue-800 transition">{editingId ? 'Save Changes' : (formData.role === 'Super Admin' ? 'Create Super Admin' : 'Create Admin')}</button>
-              </div>
-            </div>
-          </div>
-        </ModalPortal>
-      )}
+      </FormModal>
     </div>
   );
 };

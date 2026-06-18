@@ -52,9 +52,9 @@ export const modalLabelClass =
 export const modalInputClass =
   'w-full p-4 border-2 border-slate-200 dark:border-slate-700 focus:border-blue-500 dark:focus:border-blue-400 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-medium outline-none transition shadow-inner focus:ring-4 focus:ring-blue-500/15';
 
-export const ModalBackdrop = ({ onClose, children, scrollable = false, className = '' }) => (
+export const ModalBackdrop = ({ onClose, children, className = '' }) => (
   <div
-    className={`flex items-center justify-center p-4 animate-fade-in bg-black/30 dark:bg-black/60 backdrop-blur-sm ${scrollable ? 'items-start sm:items-center overflow-y-auto py-6' : ''} ${className}`}
+    className={`flex justify-center items-start overflow-y-auto p-4 animate-fade-in bg-black/30 dark:bg-black/60 backdrop-blur-sm ${className}`}
     style={{ position: 'fixed', inset: 0, zIndex: 9999 }}
     onClick={onClose}
   >
@@ -142,7 +142,6 @@ export const FormModal = ({
   return (
     <ModalPortal>
       <ModalBackdrop
-        scrollable={scrollable}
         onClose={stopBackdropClose ? undefined : onClose}
       >
         <div
@@ -208,7 +207,7 @@ export const Modal = ({
     <ModalPortal>
       <ModalBackdrop onClose={onCancel}>
         <div
-          className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-[0_32px_80px_rgba(0,0,0,0.28)] border border-slate-200/60 dark:border-slate-700/60 overflow-hidden"
+          className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-[0_32px_80px_rgba(0,0,0,0.28)] border border-slate-200/60 dark:border-slate-700/60 overflow-hidden my-auto"
           onClick={e => e.stopPropagation()}
           role="alertdialog"
           aria-modal="true"

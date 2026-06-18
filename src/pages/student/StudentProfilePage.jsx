@@ -5,6 +5,7 @@ import { AppContext } from '../../context/AppContext';
 import { Card, FormModal, modalLabelClass } from '../../components/Navigation';
 import { computeExpirationDate, getAccountStatus, getDepartmentForCourse, getRemainingDays, resolveStudentDeptCode } from '../../utils/helpers';
 import bcrypt from 'bcryptjs';
+import emailjs from '@emailjs/browser';
 
 const roleBadge = {
   Student: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
@@ -32,7 +33,169 @@ const StudentProfilePage = () => {
 
   const [pwForm, setPwForm] = useState({ current: '', newPw: '', confirm: '' });
   const [showPwModal, setShowPwModal] = useState(false);
+  const [showNewPwModal, setShowNewPwModal] = useState(false);
   const [changingPw, setChangingPw] = useState(false);
+
+  // Email Verification States
+  const [showVerifyModal, setShowVerifyModal] = useState(false);
+  const [generatedCode, setGeneratedCode] = useState('');
+  const [userCode, setUserCode] = useState('');
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
+  const [sendingCode, setSendingCode] = useState(false);
+
+  // Password Verification States
+  const [showPwVerifyModal, setShowPwVerifyModal] = useState(false);
+  const [pwGeneratedCode, setPwGeneratedCode] = useState('');
+  const [pwUserCode, setPwUserCode] = useState('');
+  const [verifyingPwChange, setVerifyingPwChange] = useState(false);
+  const [sendingPwCode, setSendingPwCode] = useState(false);
+
+  // Email Change States
+  const [showEditEmailModal, setShowEditEmailModal] = useState(false);
+  const [showEmailChangeVerifyModal, setShowEmailChangeVerifyModal] = useState(false);
+  const [emailChangeForm, setEmailChangeForm] = useState({ newEmail: '' });
+  const [emailChangeGeneratedCode, setEmailChangeGeneratedCode] = useState('');
+  const [emailChangeUserCode, setEmailChangeUserCode] = useState('');
+  const [sendingEmailChangeCode, setSendingEmailChangeCode] = useState(false);
+  const [updatingEmail, setUpdatingEmail] = useState(false);
+
+  const handleSendVerificationCode = async () => {
+    if (!student?.email) return showToast('No email address available.', 'error');
+    setSendingCode(true);
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    setGeneratedCode(code);
+    setUserCode('');
+    
+    try {
+      const templateParams = { 
+        to_email: student.email, 
+        to_name: student.firstname || student.name || 'Student', 
+        message: `Your account verification code is: ${code}` 
+      };
+      await emailjs.send(
+        import.meta.env.VITE_EMAILJS_SERVICE_ID || 'service_0r4tx49',
+        import.meta.env.VITE_EMAILJS_TEMPLATE_ID || 'template_gk42m8r',
+        templateParams,
+        import.meta.env.VITE_EMAILJS_PUBLIC_KEY || 'hZ46URb2jaXrMXLME'
+      );
+      showToast(`Verification code sent to ${student.email}`);
+      setShowVerifyModal(true);
+    } catch (err) {
+      showToast("Failed to send code: " + (err.text || err.message || JSON.stringify(err)), 'error');
+      console.error(err);
+    } finally {
+      setSendingCode(false);
+    }
+  };
+
+  const handleVerifyEmail = async () => {
+    if (userCode !== generatedCode) return showToast('Invalid verification code.', 'error');
+    setVerifyingEmail(true);
+    
+    const { error } = await supabase.from('students').update({ email_verified: true }).eq('id', student.id);
+    setVerifyingEmail(false);
+    
+    if (error) return showToast('Verification failed: ' + error.message, 'error');
+    
+    // Update local state in AppContext and locally
+    const updatedStudent = { ...student, email_verified: true };
+    setStudents(students.map(s => s.id === student.id ? updatedStudent : s));
+    setCurrentUser({ ...currentUser, email_verified: true });
+    
+    showToast('Email verified successfully!', 'success');
+    setShowVerifyModal(false);
+    setGeneratedCode('');
+    setUserCode('');
+  };
+
+  const handleOpenEditEmail = () => {
+    setEmailChangeForm({ newEmail: '' });
+    if (student?.email_verified) {
+      handleSendEmailChangeCode();
+    } else {
+      setShowEditEmailModal(true);
+    }
+  };
+
+  const handleSendEmailChangeCode = async () => {
+    if (!student?.email) return showToast('No email address available.', 'error');
+    setSendingEmailChangeCode(true);
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    setEmailChangeGeneratedCode(code);
+    setEmailChangeUserCode('');
+    
+    if (import.meta.env.DEV) {
+      console.log("[DEV] Email Change Verification Code:", code);
+    }
+
+    try {
+      const templateParams = { 
+        to_email: student.email, 
+        to_name: student.firstname || student.name || 'Student', 
+        message: `Your authorization code to change your email address is: ${code}` 
+      };
+      await emailjs.send(
+        import.meta.env.VITE_EMAILJS_SERVICE_ID || 'service_0r4tx49',
+        import.meta.env.VITE_EMAILJS_TEMPLATE_ID || 'template_gk42m8r',
+        templateParams,
+        import.meta.env.VITE_EMAILJS_PUBLIC_KEY || 'hZ46URb2jaXrMXLME'
+      );
+      showToast(`Authorization code sent to ${student.email}`);
+      setShowEmailChangeVerifyModal(true);
+    } catch (err) {
+      showToast("Failed to send code: " + (err.text || err.message || JSON.stringify(err)), 'error');
+      console.error(err);
+    } finally {
+      setSendingEmailChangeCode(false);
+    }
+  };
+
+  const handleVerifyEmailChangeCode = () => {
+    if (emailChangeUserCode !== emailChangeGeneratedCode) {
+      return showToast('Invalid authorization code.', 'error');
+    }
+    setShowEmailChangeVerifyModal(false);
+    setShowEditEmailModal(true);
+  };
+
+  const handleSaveNewEmail = async () => {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailChangeForm.newEmail) return showToast('Please enter a new email address.', 'error');
+    if (!emailRegex.test(emailChangeForm.newEmail)) return showToast('Please enter a valid email address.', 'error');
+    if (emailChangeForm.newEmail.toLowerCase() === (student?.email || '').toLowerCase()) {
+      return showToast('New email must be different from current email.', 'error');
+    }
+
+    setUpdatingEmail(true);
+    const { error } = await supabase
+      .from('students')
+      .update({ 
+        email: emailChangeForm.newEmail.toLowerCase(),
+        email_verified: false
+      })
+      .eq('id', student.id);
+    setUpdatingEmail(false);
+
+    if (error) return showToast('Failed to update email: ' + error.message, 'error');
+
+    const updatedStudent = { 
+      ...student, 
+      email: emailChangeForm.newEmail.toLowerCase(), 
+      email_verified: false 
+    };
+    setStudents(students.map(s => s.id === student.id ? updatedStudent : s));
+    setCurrentUser({ 
+      ...currentUser, 
+      email: emailChangeForm.newEmail.toLowerCase(), 
+      email_verified: false 
+    });
+
+    showToast('Email address updated successfully! Please verify your new email.');
+    setShowEditEmailModal(false);
+    setEmailChangeGeneratedCode('');
+    setEmailChangeUserCode('');
+    setEmailChangeForm({ newEmail: '' });
+  };
 
   const [keyForm, setKeyForm] = useState({ currentPassword: '', newKey: '' });
   const [showKeyModal, setShowKeyModal] = useState(false);
@@ -112,21 +275,87 @@ const StudentProfilePage = () => {
     closeAcademicModal();
   };
 
+  const handleSendPasswordResetCode = async () => {
+    if (!student?.email) return showToast('No email address available.', 'error');
+    setSendingPwCode(true);
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    if (import.meta.env.DEV) {
+      console.log("[DEV] Password Change Code:", code);
+    }
+    setPwGeneratedCode(code);
+    setPwUserCode('');
+    
+    try {
+      const templateParams = { 
+        to_email: student.email, 
+        to_name: student.firstname || student.name || 'Student', 
+        message: `Your password change verification code is: ${code}` 
+      };
+      await emailjs.send(
+        import.meta.env.VITE_EMAILJS_SERVICE_ID || 'service_0r4tx49',
+        import.meta.env.VITE_EMAILJS_TEMPLATE_ID || 'template_gk42m8r',
+        templateParams,
+        import.meta.env.VITE_EMAILJS_PUBLIC_KEY || 'hZ46URb2jaXrMXLME'
+      );
+      showToast(`Verification code sent to ${student.email}`);
+      setShowPwVerifyModal(true);
+    } catch (err) {
+      showToast("Failed to send verification code: " + (err.text || err.message || JSON.stringify(err)), 'error');
+      console.error(err);
+    } finally {
+      setSendingPwCode(false);
+    }
+  };
+
+  const handleVerifyPasswordChangeCode = () => {
+    if (pwUserCode !== pwGeneratedCode) return showToast('Invalid verification code.', 'error');
+    setShowPwVerifyModal(false);
+    setShowNewPwModal(true);
+  };
+
+  const handleSaveNewPassword = async () => {
+    if (!pwForm.newPw || !pwForm.confirm) return showToast('Please fill all password fields.', 'error');
+    if (pwForm.newPw !== pwForm.confirm) return showToast('New passwords do not match.', 'error');
+    if (pwForm.newPw.length < 8) return showToast('Password must be at least 8 characters.', 'error');
+    
+    if (bcrypt.compareSync(pwForm.newPw, student?.password || '')) {
+      return showToast('New password must be different from current password.', 'error');
+    }
+
+    setChangingPw(true);
+    const hashedPassword = bcrypt.hashSync(pwForm.newPw, 10);
+    const { error } = await supabase.from('students').update({ password: hashedPassword }).eq('id', student.id);
+    setChangingPw(false);
+
+    if (error) return showToast('Failed to update password: ' + error.message, 'error');
+    
+    // Update local state
+    setStudents(students.map(s => s.id === student.id ? { ...s, password: hashedPassword } : s));
+    setCurrentUser({ ...currentUser, password: hashedPassword });
+    
+    showToast('Password changed successfully!', 'success');
+    setShowNewPwModal(false);
+    setPwGeneratedCode('');
+    setPwUserCode('');
+    setPwForm({ current: '', newPw: '', confirm: '' });
+  };
+
   const handleChangePassword = async () => {
     if (!pwForm.current || !pwForm.newPw || !pwForm.confirm) return showToast('Please fill all password fields.', 'error');
     if (pwForm.newPw !== pwForm.confirm) return showToast('New passwords do not match.', 'error');
     if (pwForm.newPw.length < 8) return showToast('Password must be at least 8 characters.', 'error');
+    if (pwForm.newPw === pwForm.current) return showToast('New password must be different from current password.', 'error');
     if (!bcrypt.compareSync(pwForm.current, student?.password || '')) return showToast('Current password is incorrect.', 'error');
-    setChangingPw(true);
 
-    const table = isStudent ? 'students'
-      : isSignatory ? 'signatories'
+    setChangingPw(true);
+    const table = isSignatory ? 'signatories'
       : isValidator ? 'validators'
       : 'admin_users';
 
     const hashedPassword = bcrypt.hashSync(pwForm.newPw, 10);
     const { error } = await supabase.from(table).update({ password: hashedPassword }).eq('id', student.id);
     setChangingPw(false);
+    
     if (error) return showToast('Failed to update password: ' + error.message, 'error');
     setCurrentUser({ ...currentUser, password: hashedPassword });
     showToast('Password changed successfully!');
@@ -283,6 +512,37 @@ const StudentProfilePage = () => {
                       <span className={`inline-block px-2.5 py-0.5 rounded-md text-xs font-bold ${statusClass(f.value)}`}>
                         {f.value}
                       </span>
+                    ) : f.label === 'Email' && isStudent ? (
+                      <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                        <span>{f.value}</span>
+                        {student?.email_verified ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                            ✓ Verified
+                          </span>
+                        ) : (
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                              ✕ Unverified
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleSendVerificationCode}
+                              disabled={sendingCode}
+                              className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition disabled:opacity-50"
+                            >
+                              {sendingCode ? 'Sending...' : 'Verify'}
+                            </button>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleOpenEditEmail}
+                          disabled={sendingEmailChangeCode}
+                          className="px-2 py-0.5 rounded border border-[#092B9C]/20 hover:border-[#092B9C]/40 text-[#092B9C] dark:border-blue-500/20 dark:hover:border-blue-500/40 dark:text-blue-400 text-xs font-bold transition disabled:opacity-50"
+                        >
+                          {sendingEmailChangeCode ? 'Sending...' : 'Edit'}
+                        </button>
+                      </div>
                     ) : (
                       f.value
                     )}
@@ -345,8 +605,18 @@ const StudentProfilePage = () => {
             <div className="p-4 space-y-3">
               <button
                 type="button"
-                onClick={() => setShowPwModal(true)}
-                className="w-full flex items-center gap-4 p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#092B9C]/30 dark:hover:border-blue-500/40 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition group text-left"
+                onClick={() => {
+                  if (isStudent) {
+                    if (!student?.email_verified) {
+                      return showToast('Please verify your email address first before changing password.', 'error');
+                    }
+                    handleSendPasswordResetCode();
+                  } else {
+                    setShowPwModal(true);
+                  }
+                }}
+                disabled={sendingPwCode}
+                className="w-full flex items-center gap-4 p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#092B9C]/30 dark:hover:border-blue-500/40 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition group text-left disabled:opacity-75 disabled:cursor-not-allowed"
               >
                 <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 group-hover:bg-[#092B9C]/10 dark:group-hover:bg-blue-900/30 flex items-center justify-center transition">
                   <KeyIcon className="w-5 h-5 text-slate-600 dark:text-slate-300 group-hover:text-[#092B9C] dark:group-hover:text-blue-400 transition" />
@@ -355,7 +625,9 @@ const StudentProfilePage = () => {
                   <p className="font-semibold text-slate-900 dark:text-white">Password</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Update your login password</p>
                 </div>
-                <span className="text-xs font-bold text-[#092B9C] dark:text-blue-400 shrink-0">Change</span>
+                <span className="text-xs font-bold text-[#092B9C] dark:text-blue-400 shrink-0">
+                  {sendingPwCode ? 'Sending...' : 'Change'}
+                </span>
               </button>
 
               {hasSecretKey && (
@@ -388,14 +660,36 @@ const StudentProfilePage = () => {
         icon={KeyIcon}
         onCancel={closePwModal}
         onConfirm={handleChangePassword}
-        confirmText={changingPw ? 'Saving…' : 'Save'}
-        confirmDisabled={changingPw}
-        loading={changingPw}
+        confirmText={(changingPw || sendingPwCode) ? 'Saving…' : 'Save'}
+        confirmDisabled={changingPw || sendingPwCode}
+        loading={changingPw || sendingPwCode}
       >
         <div className="space-y-3">
-          <input type="password" placeholder="Current password" value={pwForm.current} onChange={e => setPwForm({ ...pwForm, current: e.target.value })} className={inputClass} autoFocus />
-          <input type="password" placeholder="New password (min. 8 characters)" value={pwForm.newPw} onChange={e => setPwForm({ ...pwForm, newPw: e.target.value })} className={inputClass} />
-          <input type="password" placeholder="Confirm new password" value={pwForm.confirm} onChange={e => setPwForm({ ...pwForm, confirm: e.target.value })} className={inputClass} />
+          <input 
+            type="password" 
+            placeholder="Current password" 
+            value={pwForm.current} 
+            onChange={e => setPwForm({ ...pwForm, current: e.target.value })} 
+            className={inputClass} 
+            autoComplete="current-password"
+            autoFocus 
+          />
+          <input 
+            type="password" 
+            placeholder="New password (min. 8 characters)" 
+            value={pwForm.newPw} 
+            onChange={e => setPwForm({ ...pwForm, newPw: e.target.value })} 
+            className={inputClass} 
+            autoComplete="new-password"
+          />
+          <input 
+            type="password" 
+            placeholder="Confirm new password" 
+            value={pwForm.confirm} 
+            onChange={e => setPwForm({ ...pwForm, confirm: e.target.value })} 
+            className={inputClass} 
+            autoComplete="new-password"
+          />
         </div>
       </FormModal>
 
@@ -471,8 +765,185 @@ const StudentProfilePage = () => {
         loading={changingKey}
       >
         <div className="space-y-3">
-          <input type="password" placeholder="Current password" value={keyForm.currentPassword} onChange={e => setKeyForm({ ...keyForm, currentPassword: e.target.value })} className={inputClass} autoFocus />
-          <input type="text" placeholder="New secret key" value={keyForm.newKey} onChange={e => setKeyForm({ ...keyForm, newKey: e.target.value })} className={`${inputClass} font-mono`} />
+          <input 
+            type="password" 
+            placeholder="Current password" 
+            value={keyForm.currentPassword} 
+            onChange={e => setKeyForm({ ...keyForm, currentPassword: e.target.value })} 
+            className={inputClass} 
+            autoComplete="current-password"
+            autoFocus 
+          />
+          <input 
+            type="text" 
+            placeholder="New secret key" 
+            value={keyForm.newKey} 
+            onChange={e => setKeyForm({ ...keyForm, newKey: e.target.value })} 
+            className={`${inputClass} font-mono`} 
+            autoComplete="off"
+          />
+        </div>
+      </FormModal>
+
+      <FormModal
+        isOpen={showVerifyModal}
+        onClose={() => { if (!verifyingEmail) setShowVerifyModal(false); }}
+        title="Verify Email Address"
+        subtitle={`We sent a 6-digit verification code to ${student?.email}`}
+        icon={UserIcon}
+        onCancel={() => setShowVerifyModal(false)}
+        onConfirm={handleVerifyEmail}
+        confirmText={verifyingEmail ? 'Verifying…' : 'Verify & Complete'}
+        confirmDisabled={verifyingEmail || userCode.trim().length !== 6}
+        loading={verifyingEmail}
+      >
+        <div className="space-y-4">
+          <div>
+            <label className={modalLabelClass}>Enter 6-Digit Code</label>
+            <input 
+              type="text" 
+              value={userCode} 
+              onChange={e => setUserCode(e.target.value.replace(/\D/g, '').slice(0, 6))} 
+              className={`${inputClass} text-center text-xl tracking-widest`} 
+              placeholder="000000" 
+              maxLength={6} 
+              autoFocus 
+            />
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400 text-center">
+            Didn't receive code? Check your spam folder or try verifying again.
+          </p>
+        </div>
+      </FormModal>
+
+      <FormModal
+        isOpen={showPwVerifyModal}
+        onClose={() => setShowPwVerifyModal(false)}
+        title="Verify Password Change"
+        subtitle={`We sent a 6-digit security code to ${student?.email}`}
+        icon={KeyIcon}
+        onCancel={() => setShowPwVerifyModal(false)}
+        onConfirm={handleVerifyPasswordChangeCode}
+        confirmText="Verify & Proceed"
+        confirmDisabled={pwUserCode.trim().length !== 6}
+      >
+        <div className="space-y-4">
+          <div className="bg-blue-50 dark:bg-blue-950/25 rounded-2xl p-4 border border-blue-100 dark:border-blue-900/40 text-center">
+            <p className="text-sm font-bold text-blue-900 dark:text-blue-300">
+              Security Action Required
+            </p>
+            <p className="text-xs text-blue-800 dark:text-blue-400 mt-1">
+              Please enter the code sent to your email to authorize this password change.
+            </p>
+          </div>
+          <div>
+            <label className={modalLabelClass}>Enter 6-Digit Code</label>
+            <input 
+              type="text" 
+              value={pwUserCode} 
+              onChange={e => setPwUserCode(e.target.value.replace(/\D/g, '').slice(0, 6))} 
+              className={`${inputClass} text-center text-xl tracking-widest`} 
+              placeholder="000000" 
+              maxLength={6} 
+              autoFocus 
+            />
+          </div>
+        </div>
+      </FormModal>
+
+      <FormModal
+        isOpen={showNewPwModal}
+        onClose={() => { if (!changingPw) setShowNewPwModal(false); }}
+        title="Set New Password"
+        subtitle="Choose a secure new password for your account."
+        icon={KeyIcon}
+        onCancel={() => setShowNewPwModal(false)}
+        onConfirm={handleSaveNewPassword}
+        confirmText={changingPw ? 'Saving…' : 'Update Password'}
+        confirmDisabled={changingPw}
+        loading={changingPw}
+      >
+        <div className="space-y-3">
+          <input 
+            type="password" 
+            placeholder="New password (min. 8 characters)" 
+            value={pwForm.newPw} 
+            onChange={e => setPwForm({ ...pwForm, newPw: e.target.value })} 
+            className={inputClass} 
+            autoComplete="new-password"
+            autoFocus 
+          />
+          <input 
+            type="password" 
+            placeholder="Confirm new password" 
+            value={pwForm.confirm} 
+            onChange={e => setPwForm({ ...pwForm, confirm: e.target.value })} 
+            className={inputClass} 
+            autoComplete="new-password"
+          />
+        </div>
+      </FormModal>
+
+      <FormModal
+        isOpen={showEmailChangeVerifyModal}
+        onClose={() => setShowEmailChangeVerifyModal(false)}
+        title="Verify Email Change"
+        subtitle={`We sent an authorization code to ${student?.email}`}
+        icon={KeyIcon}
+        onCancel={() => setShowEmailChangeVerifyModal(false)}
+        onConfirm={handleVerifyEmailChangeCode}
+        confirmText="Verify & Proceed"
+        confirmDisabled={emailChangeUserCode.trim().length !== 6}
+      >
+        <div className="space-y-4">
+          <div className="bg-blue-50 dark:bg-blue-950/25 rounded-2xl p-4 border border-blue-100 dark:border-blue-900/40 text-center">
+            <p className="text-sm font-bold text-blue-900 dark:text-blue-300">
+              Authorization Required
+            </p>
+            <p className="text-xs text-blue-800 dark:text-blue-400 mt-1">
+              Please enter the code sent to your old email address to verify this change.
+            </p>
+          </div>
+          <div>
+            <label className={modalLabelClass}>Enter 6-Digit Code</label>
+            <input 
+              type="text" 
+              value={emailChangeUserCode} 
+              onChange={e => setEmailChangeUserCode(e.target.value.replace(/\D/g, '').slice(0, 6))} 
+              className={`${inputClass} text-center text-xl tracking-widest`} 
+              placeholder="000000" 
+              maxLength={6} 
+              autoFocus 
+            />
+          </div>
+        </div>
+      </FormModal>
+
+      <FormModal
+        isOpen={showEditEmailModal}
+        onClose={() => { if (!updatingEmail) setShowEditEmailModal(false); }}
+        title="Edit Email Address"
+        subtitle="Enter your new email address. You will need to verify it after saving."
+        icon={UserIcon}
+        onCancel={() => setShowEditEmailModal(false)}
+        onConfirm={handleSaveNewEmail}
+        confirmText={updatingEmail ? 'Saving…' : 'Save Email'}
+        confirmDisabled={updatingEmail}
+        loading={updatingEmail}
+      >
+        <div className="space-y-4">
+          <div>
+            <label className={modalLabelClass}>New Email Address</label>
+            <input 
+              type="email" 
+              value={emailChangeForm.newEmail} 
+              onChange={e => setEmailChangeForm({ newEmail: e.target.value })} 
+              className={inputClass} 
+              placeholder="e.g. name@example.com" 
+              autoComplete="off"
+              autoFocus 
+            />
+          </div>
         </div>
       </FormModal>
     </>

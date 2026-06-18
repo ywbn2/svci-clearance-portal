@@ -79,7 +79,6 @@ function buildStudent(n, passwordHash) {
     firstname,
     middlename,
     lastname,
-    dob: `200${(n % 6)}-0${(n % 9) + 1}-15`,
     gender: n % 2 === 0 ? 'Male' : 'Female',
     yearLevel,
     course: courseInfo.code,

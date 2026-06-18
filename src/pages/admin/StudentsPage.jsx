@@ -282,6 +282,13 @@ const StudentsPage = () => {
           s.expiration_date || '—'
         ];
         offices.forEach(o => { 
+          if (o === 'ROTC/CWTS') {
+            const isFirstYear = (s.yearLevel || '').trim().toLowerCase().includes('1st') || (s.yearLevel || '').trim() === '1';
+            if (!isFirstYear) {
+              row.push('N/A');
+              return;
+            }
+          }
           row.push(isStudentOfficeCleared(s, o) ? 'Signed' : 'Unsigned'); 
         });
         return row;
@@ -386,7 +393,7 @@ const StudentsPage = () => {
 
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({
-    id: '', firstname: '', middlename: '', lastname: '', dob: '', gender: '', yearLevel: '', course: '', email: '', password: ''
+    id: '', firstname: '', middlename: '', lastname: '', gender: '', yearLevel: '', course: '', email: '', password: ''
   });
 
   const getDepartmentForCourse = (selectedCourse) => {
@@ -402,7 +409,6 @@ const StudentsPage = () => {
         firstname: student.firstname || '',
         middlename: student.middlename || '',
         lastname: student.lastname || '',
-        dob: student.dob || '',
         gender: student.gender || '',
         yearLevel: student.yearLevel || '',
         course: student.course || '',
@@ -411,7 +417,7 @@ const StudentsPage = () => {
       });
     } else {
       setEditingId(null);
-      setFormData({ id: '', firstname: '', middlename: '', lastname: '', dob: '', gender: '', yearLevel: '', course: '', email: '', password: '' });
+      setFormData({ id: '', firstname: '', middlename: '', lastname: '', gender: '', yearLevel: '', course: '', email: '', password: '' });
     }
     setShowModal(true);
   };
@@ -427,7 +433,6 @@ const StudentsPage = () => {
       firstname: formData.firstname.trim(),
       middlename: formData.middlename.trim() || null,
       lastname: formData.lastname.trim(),
-      dob: formData.dob || null,
       gender: formData.gender || null,
       yearLevel: formData.yearLevel || null,
       course: formData.course,
@@ -713,10 +718,14 @@ const StudentsPage = () => {
                       const deptOff = (signatories || [])
                         .filter(sig => ['Dept. Dean','Dept. Treasurer','Dept. Governor','Dept. Adviser'].includes(sig.role) && (sig.dept_code||'').trim().toLowerCase() === sCode)
                         .map(sig => sig.office).filter(Boolean);
-                      const allOff = [...new Set([...offices, ...deptOff])];
+                      let allOff = [...new Set([...offices, ...deptOff])];
+                      const isFirstYear = (student.yearLevel || '').trim().toLowerCase().includes('1st') || (student.yearLevel || '').trim() === '1';
+                      if (!isFirstYear) {
+                        allOff = allOff.filter(o => o !== 'ROTC/CWTS');
+                      }
                       const signedCount = allOff.filter(o => isStudentOfficeCleared(student, o)).length;
-                     const total = allOff.length;
-                     const percentage = total === 0 ? 0 : Math.round((signedCount / total) * 100);
+                      const total = allOff.length;
+                      const percentage = total === 0 ? 0 : Math.round((signedCount / total) * 100);
                      const colorClass = percentage === 100 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400' : percentage >= 50 ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-400' : 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-400';
                      const barColor = percentage === 100 ? 'bg-emerald-500' : percentage >= 50 ? 'bg-amber-500' : 'bg-rose-500';
                      return (
@@ -795,7 +804,11 @@ const StudentsPage = () => {
         const deptOffices = (signatories || [])
           .filter(sig => ['Dept. Dean','Dept. Treasurer','Dept. Governor','Dept. Adviser'].includes(sig.role) && (sig.dept_code||'').trim().toLowerCase() === sCode)
           .map(sig => sig.office).filter(Boolean);
-        const effectiveOffices = [...new Set([...offices, ...deptOffices])];
+        let effectiveOffices = [...new Set([...offices, ...deptOffices])];
+        const isFirstYear = (clearanceModal.yearLevel || '').trim().toLowerCase().includes('1st') || (clearanceModal.yearLevel || '').trim() === '1';
+        if (!isFirstYear) {
+          effectiveOffices = effectiveOffices.filter(o => o !== 'ROTC/CWTS');
+        }
         return <EditClearanceModal student={clearanceModal} offices={effectiveOffices} onClose={() => setClearanceModal(null)} onConfirm={handleConfirmClearance} />;
       })()}
 
@@ -835,11 +848,7 @@ const StudentsPage = () => {
               </div>
 
               {/* Demographics Group */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-black uppercase text-slate-500 mb-1.5">Date of Birth</label>
-                  <input type="date" value={formData.dob} onChange={e => setFormData({ ...formData, dob: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-[#092B9C] focus:ring-1 focus:ring-[#092B9C] transition shadow-sm font-medium" />
-                </div>
+              <div className="grid grid-cols-1 gap-4">
                 <div>
                   <label className="block text-xs font-black uppercase text-slate-500 mb-1.5">Gender</label>
                   <select value={formData.gender} onChange={e => setFormData({ ...formData, gender: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-[#092B9C] focus:ring-1 focus:ring-[#092B9C] transition shadow-sm font-medium">

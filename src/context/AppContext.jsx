@@ -649,9 +649,27 @@ export const AppProvider = ({ children }) => {
     if (!officeDependencies || !officeDependencies[office]) return false;
     const deps = officeDependencies[office];
     if (!Array.isArray(deps) || deps.length === 0) return false;
+
+    // Determine the student's year level
+    let studentYearLevel = '';
+    if (currentUser?.roleType === 'Student') {
+      studentYearLevel = currentUser.yearLevel || '';
+    } else {
+      // If checked by admin/signatory/validator, try to match the student whose clearances we are checking
+      const matchedStudent = students.find(s => s.office_clearances === clearances);
+      if (matchedStudent) {
+        studentYearLevel = matchedStudent.yearLevel || '';
+      }
+    }
+    const isFirstYear = (studentYearLevel || '').trim().toLowerCase().includes('1st') || (studentYearLevel || '').trim() === '1';
+
     // Office is locked if ANY of its dependencies are not cleared
     // We check both the exact key and any department-scoped key ending in " dep"
     return deps.some(dep => {
+      // If the dependency is ROTC/CWTS and the student is not a 1st year, they are exempt
+      if (dep === 'ROTC/CWTS' && !isFirstYear) {
+        return false;
+      }
       const isCleared = clearances[dep] === 'Cleared' || 
                         Object.keys(clearances || {}).some(k => k.endsWith(` ${dep}`) && clearances[k] === 'Cleared');
       return !isCleared;
@@ -659,9 +677,21 @@ export const AppProvider = ({ children }) => {
   };
 
   // Helper: Get list of offices that must be signed before a given office
-  const getOfficeDependencyList = (office) => {
+  const getOfficeDependencyList = (office, yearLevel = '') => {
     if (!officeDependencies || !officeDependencies[office]) return [];
-    return officeDependencies[office] || [];
+    let deps = officeDependencies[office] || [];
+    
+    // Determine year level if not explicitly passed
+    let checkYearLevel = yearLevel;
+    if (!checkYearLevel && currentUser?.roleType === 'Student') {
+      checkYearLevel = currentUser.yearLevel || '';
+    }
+
+    const isFirstYear = (checkYearLevel || '').trim().toLowerCase().includes('1st') || (checkYearLevel || '').trim() === '1';
+    if (!isFirstYear) {
+      deps = deps.filter(dep => dep !== 'ROTC/CWTS');
+    }
+    return deps;
   };
 
   return (

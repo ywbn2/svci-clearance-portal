@@ -62,7 +62,7 @@ const ValidatorStudentsPage = () => {
   // Filter students visible to this validator.
   // Primary match: s.dept stores the department CODE (e.g. "CSD") — compare directly with userDeptCode.
   // s.department is ignored: it contains the string "undefined" due to a legacy data bug.
-  const visibleStudents = isDeptSpecific
+  let visibleStudents = isDeptSpecific
     ? students.filter(s => {
         const studentDept = (s.dept || '').trim().toLowerCase();
         // Primary: direct dept code match
@@ -74,6 +74,13 @@ const ValidatorStudentsPage = () => {
         return false;
       })
     : students;
+
+  if (office === 'ROTC/CWTS') {
+    visibleStudents = visibleStudents.filter(s => {
+      const isFirstYear = (s.yearLevel || '').trim().toLowerCase().includes('1st') || (s.yearLevel || '').trim() === '1';
+      return isFirstYear;
+    });
+  }
 
   const getValidationStatus = (s) => {
     // Check canonical name, then old session name, then old normalized name — for full backward compat
@@ -173,11 +180,26 @@ const ValidatorStudentsPage = () => {
     if (error) {
       showToast(error.message || 'Authorization failed', 'error');
     } else if (data?.success) {
+      const cleanOffice = data.office || office;
+      const updatedApprovals = {
+        ...(student.requirement_approvals || {}),
+        [cleanOffice]: newStatus
+      };
+      delete updatedApprovals[cleanOffice + '_overridden'];
+
+      // Perform a direct update to clear the flag from the database
+      supabase
+        .from('students')
+        .update({ requirement_approvals: updatedApprovals })
+        .eq('id', student.id)
+        .then(({ error: dbError }) => {
+          if (dbError) console.error('Failed to clear override flag:', dbError);
+        });
+
       setStudents(prev => prev.map(s => {
         if (s.id === student.id) {
           const updated = { ...s };
-          if (!updated.requirement_approvals) updated.requirement_approvals = {};
-          updated.requirement_approvals[office] = newStatus;
+          updated.requirement_approvals = updatedApprovals;
           return updated;
         }
         return s;
@@ -210,13 +232,38 @@ const ValidatorStudentsPage = () => {
     if (error) {
       showToast(error.message || 'Authorization failed', 'error');
     } else if (data?.success) {
-      setStudents(prev => prev.map(s => {
-        if (!selectedStudents.includes(s.id)) return s;
-        const updated = { ...s };
-        if (!updated.requirement_approvals) updated.requirement_approvals = {};
-        updated.requirement_approvals[office] = actionType;
-        return updated;
-      }));
+      const cleanOffice = data.office || office;
+
+      // Update in parallel on database to clear the flags
+      const studentsToUpdate = filtered.filter(s => selectedStudents.includes(s.id));
+      const updates = studentsToUpdate.map(async (s) => {
+        const updatedApprovals = {
+          ...(s.requirement_approvals || {}),
+          [cleanOffice]: actionType
+        };
+        delete updatedApprovals[cleanOffice + '_overridden'];
+        const { error: dbError } = await supabase
+          .from('students')
+          .update({ requirement_approvals: updatedApprovals })
+          .eq('id', s.id);
+        if (dbError) throw dbError;
+        return { id: s.id, approvals: updatedApprovals };
+      });
+
+      Promise.all(updates)
+        .then((results) => {
+          setStudents(prev => prev.map(s => {
+            const match = results.find(r => r.id === s.id);
+            if (match) {
+              const updated = { ...s };
+              updated.requirement_approvals = match.approvals;
+              return updated;
+            }
+            return s;
+          }));
+        })
+        .catch(dbErr => console.error('Failed to clear override flags in bulk:', dbErr));
+
       showToast(`Successfully ${actionType === 'Approved' ? 'approved' : 'revoked'} requirements for ${selectedStudents.length} students!`);
       const bulkActionLabel = actionType === 'Approved' ? 'Bulk Approved Requirements' : 'Bulk Revoked Requirement Approval';
       if (logAction) logAction(currentUser, bulkActionLabel, `Office: ${office} | ${selectedStudents.length} students updated`);
@@ -252,13 +299,37 @@ const ValidatorStudentsPage = () => {
     if (error) {
       showToast(error.message || 'Authorization failed', 'error');
     } else if (data?.success) {
-      setStudents(prev => prev.map(s => {
-        if (!toUpdateIds.includes(s.id)) return s;
-        const updated = { ...s };
-        if (!updated.requirement_approvals) updated.requirement_approvals = {};
-        updated.requirement_approvals[office] = 'Approved';
-        return updated;
-      }));
+      const cleanOffice = data.office || office;
+
+      const studentsToUpdate = filtered.filter(s => toUpdateIds.includes(s.id));
+      const updates = studentsToUpdate.map(async (s) => {
+        const updatedApprovals = {
+          ...(s.requirement_approvals || {}),
+          [cleanOffice]: 'Approved'
+        };
+        delete updatedApprovals[cleanOffice + '_overridden'];
+        const { error: dbError } = await supabase
+          .from('students')
+          .update({ requirement_approvals: updatedApprovals })
+          .eq('id', s.id);
+        if (dbError) throw dbError;
+        return { id: s.id, approvals: updatedApprovals };
+      });
+
+      Promise.all(updates)
+        .then((results) => {
+          setStudents(prev => prev.map(s => {
+            const match = results.find(r => r.id === s.id);
+            if (match) {
+              const updated = { ...s };
+              updated.requirement_approvals = match.approvals;
+              return updated;
+            }
+            return s;
+          }));
+        })
+        .catch(dbErr => console.error('Failed to clear override flags in approve all:', dbErr));
+
       showToast(`Approved requirements for ${toUpdateIds.length} students!`);
       if (logAction) logAction(currentUser, 'Bulk Approved All Requirements', `Office: ${office} | Approved ${toUpdateIds.length} students`);
     } else {
@@ -292,13 +363,37 @@ const ValidatorStudentsPage = () => {
     if (error) {
       showToast(error.message || 'Authorization failed', 'error');
     } else if (data?.success) {
-      setStudents(prev => prev.map(s => {
-        if (!toUpdateIds.includes(s.id)) return s;
-        const updated = { ...s };
-        if (!updated.requirement_approvals) updated.requirement_approvals = {};
-        updated.requirement_approvals[office] = 'Pending';
-        return updated;
-      }));
+      const cleanOffice = data.office || office;
+
+      const studentsToUpdate = filtered.filter(s => toUpdateIds.includes(s.id));
+      const updates = studentsToUpdate.map(async (s) => {
+        const updatedApprovals = {
+          ...(s.requirement_approvals || {}),
+          [cleanOffice]: 'Pending'
+        };
+        delete updatedApprovals[cleanOffice + '_overridden'];
+        const { error: dbError } = await supabase
+          .from('students')
+          .update({ requirement_approvals: updatedApprovals })
+          .eq('id', s.id);
+        if (dbError) throw dbError;
+        return { id: s.id, approvals: updatedApprovals };
+      });
+
+      Promise.all(updates)
+        .then((results) => {
+          setStudents(prev => prev.map(s => {
+            const match = results.find(r => r.id === s.id);
+            if (match) {
+              const updated = { ...s };
+              updated.requirement_approvals = match.approvals;
+              return updated;
+            }
+            return s;
+          }));
+        })
+        .catch(dbErr => console.error('Failed to clear override flags in revoke all:', dbErr));
+
       showToast(`Revoked requirement approval for ${toUpdateIds.length} students.`, 'error');
       if (logAction) logAction(currentUser, 'Bulk Revoked All Requirements', `Office: ${office} | Revoked ${toUpdateIds.length} students`);
     } else {

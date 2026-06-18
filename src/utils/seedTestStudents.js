@@ -47,7 +47,6 @@ export function buildTestStudentRecord(n, passwordHash) {
     firstname,
     middlename,
     lastname,
-    dob: `200${n % 6}-0${(n % 9) + 1}-15`,
     gender: n % 2 === 0 ? 'Male' : 'Female',
     yearLevel,
     course: courseInfo.code,
@@ -58,6 +57,7 @@ export function buildTestStudentRecord(n, passwordHash) {
     expiration_date: exp.toISOString().split('T')[0],
     account_status: 'Active',
     status: 'PENDING',
+    email_verified: true,
     office_clearances: {},
   };
 }

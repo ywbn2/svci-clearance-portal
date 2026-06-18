@@ -68,7 +68,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
   ];
 
   const sidebarContent = (
-    <div className="w-64 bg-[#092B9C] dark:bg-slate-950 border-r dark:border-slate-800 text-white flex flex-col h-full transition-colors duration-300">
+    <div className="sidebar-container w-64 bg-[#092B9C] dark:bg-slate-950 border-r dark:border-slate-800 text-white flex flex-col h-full transition-colors duration-300">
       <div className="p-6 text-center border-b border-white/10 dark:border-slate-800 flex flex-col items-center relative gap-2 shrink-0">
         <button onClick={onClose} className="md:hidden text-white/70 hover:text-white p-1 absolute top-3 right-3">
           <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
@@ -95,7 +95,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
         ))}
       </nav>
 
-      <div className="p-4 border-t border-white/10 dark:border-slate-800 space-y-3 bg-[#07227d] dark:bg-slate-900/50">
+      <div className="p-4 border-t border-white/10 dark:border-slate-800 space-y-3 bg-[#07227d] dark:bg-slate-900/50 shrink-0">
         <button
           type="button"
           role="switch"
@@ -213,7 +213,7 @@ export const Topbar = ({ onMenuToggle }) => {
       </div>
       <div className="flex items-center gap-3">
         <div className="hidden md:flex items-center gap-3">
-          <span className="font-bold text-slate-700 dark:text-slate-300">{currentUser?.name}</span>
+          <span className="font-bold text-slate-700 dark:text-slate-300 truncate max-w-[120px] sm:max-w-[200px]" title={currentUser?.name}>{currentUser?.name}</span>
           {currentUser?.roleType && (
             <span className={`text-[10px] uppercase font-black tracking-wider px-2 py-1 rounded-md shadow-sm ${
               currentUser.roleType === 'Admin' ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400 border border-rose-200 dark:border-rose-800/50' :
@@ -251,11 +251,15 @@ export const StudentPortalLayout = () => {
   const { darkMode, isInitialized } = useContext(AppContext);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   return (
-    <div className={`flex bg-slate-50/50 dark:bg-[#0a0f1c] h-screen text-slate-800 dark:text-slate-100 font-sans transition-colors duration-300 ${darkMode ? 'dark' : ''}`}>
-      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-      <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
-        <Topbar onMenuToggle={() => setSidebarOpen(o => !o)} />
-        <main className="flex-1 overflow-y-auto p-4 md:p-8">
+    <div className={`flex bg-slate-50/50 dark:bg-[#0a0f1c] h-screen text-slate-800 dark:text-slate-100 font-sans transition-colors duration-300 ${darkMode ? 'dark' : ''} print:bg-white print:text-black print:h-auto print:overflow-visible`}>
+      <div className="print:hidden">
+        <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      </div>
+      <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0 print:h-auto print:overflow-visible">
+        <div className="print:hidden">
+          <Topbar onMenuToggle={() => setSidebarOpen(o => !o)} />
+        </div>
+        <main className="flex-1 overflow-y-auto p-4 md:p-8 print:p-0 print:overflow-visible">
           {!isInitialized ? <PageSkeleton /> : <Outlet />}
         </main>
       </div>

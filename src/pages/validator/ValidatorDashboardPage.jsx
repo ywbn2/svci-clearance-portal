@@ -30,7 +30,7 @@ const ValidatorDashboardPage = () => {
   const userDeptName = (targetDept?.name || '').trim().toLowerCase();
   const assignedCourses = targetDept?.assignedCourses || [];
 
-  const visibleStudents = isDeptSpecific
+  let visibleStudents = isDeptSpecific
     ? students.filter(s => {
         const studentDept = (s.dept || '').trim().toLowerCase();
         if (studentDept === userDeptCode) return true;
@@ -39,6 +39,13 @@ const ValidatorDashboardPage = () => {
         return false;
       })
     : students;
+
+  if (office === 'ROTC/CWTS') {
+    visibleStudents = visibleStudents.filter(s => {
+      const isFirstYear = (s.yearLevel || '').trim().toLowerCase().includes('1st') || (s.yearLevel || '').trim() === '1';
+      return isFirstYear;
+    });
+  }
 
   const getValidationStatus = (s) =>
     s.requirement_approvals?.[office] ||

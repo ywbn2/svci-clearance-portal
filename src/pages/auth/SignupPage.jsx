@@ -158,7 +158,7 @@ const SignupPage = () => {
     <div className={`min-h-screen flex items-center justify-center bg-slate-50/50 dark:bg-[#0a0f1c] p-4 transition-colors py-12 overflow-y-auto ${darkMode ? 'dark' : ''}`}>
       <Card className="w-full max-w-2xl shadow-[0_20px_50px_rgba(9,43,156,0.05)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.5)] border border-slate-200/50 dark:border-slate-800/50 relative">
         <div className="text-center mb-8">
-          <h2 className="text-3xl font-black tracking-wider text-slate-800 dark:text-white">STUDENT<span className="text-[#092B9C] dark:text-blue-500">REGISTRATION</span></h2>
+          <h2 className="text-3xl font-black tracking-wider text-slate-800 dark:text-white">STUDENT <span className="text-[#092B9C] dark:text-blue-500">REGISTRATION</span></h2>
           <p className="text-slate-500 dark:text-slate-400 mt-2 font-medium">Create your official clearance portal account</p>
         </div>
 

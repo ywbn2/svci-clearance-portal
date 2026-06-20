@@ -22,11 +22,7 @@ const DashboardPage = () => {
     return 'Pending';
   };
 
-  // --- Wipe All Data: Password Modal State ---
-  const [showWipeModal, setShowWipeModal] = useState(false);
-  const [wipePassword, setWipePassword] = useState('');
-  const [showWipePass, setShowWipePass] = useState(false);
-  const [wiping, setWiping] = useState(false);
+
 
   // ── Shared helper: export TWO separate backup files ──
   // File 1: Student Clearance Statuses (.xlsx)
@@ -120,35 +116,7 @@ const DashboardPage = () => {
     }
   };
 
-  const handleWipeConfirm = async () => {
-    // 1. Verify superadmin password against admin_users table (bcrypt-aware)
-    const adminRecord = adminUsers.find(
-      u => (u.id === currentUser?.id || u.email === currentUser?.email) && u.role === 'Super Admin'
-    );
-    const expectedPassword = adminRecord?.password || currentUser?.password || '';
-    if (!expectedPassword || !bcrypt.compareSync(wipePassword.trim(), expectedPassword)) {
-      showToast('Incorrect password. Wipe was NOT performed.', 'error');
-      return;
-    }
 
-    setWiping(true);
-
-    // 2. Export backup Excel BEFORE wiping
-    await exportBackupExcel('SVCI_PreWipe_Backup');
-
-    // 3. Perform the actual wipe
-    const allIds = students.map(s => s.id);
-    for (let i = 0; i < allIds.length; i += 100) {
-      await supabase.from('students').delete().in('id', allIds.slice(i, i + 100));
-    }
-
-    if (logAction) logAction(currentUser, 'System Wipe', `Permanently deleted all ${allIds.length} student accounts. Pre-wipe Excel backup was auto-exported.`);
-    showToast('All student data wiped. Backup Excel exported successfully.', 'success');
-
-    setWiping(false);
-    setShowWipeModal(false);
-    setWipePassword('');
-  };
 
   return (
     <div className="animate-fade-in space-y-8">
@@ -316,17 +284,7 @@ const DashboardPage = () => {
               title={!isSuperAdmin ? "Only Super Admin can purge inactive accounts" : ""}
             >Purge Inactive Accounts</button>
 
-            <button 
-              disabled={!isSuperAdmin}
-              onClick={() => {
-                if (students.length === 0) return showToast("No students to wipe.", "error");
-                setWipePassword('');
-                setShowWipePass(false);
-                setShowWipeModal(true);
-              }} 
-              className={`flex justify-center items-center gap-2 w-full py-2 font-bold rounded-xl shadow-md transition ${!isSuperAdmin ? 'opacity-50 cursor-not-allowed bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500' : 'bg-rose-600/90 text-white hover:bg-rose-700'}`}
-              title={!isSuperAdmin ? "Only Super Admin can wipe student data" : ""}
-            ><AlertTriangleIcon className="w-4 h-4" /> Wipe All Student Data</button>
+
           </div>
         </Card>
       </div>
@@ -383,60 +341,7 @@ const DashboardPage = () => {
         </div>
       </Card>
 
-      <FormModal
-        isOpen={showWipeModal}
-        onClose={() => { if (!wiping) { setShowWipeModal(false); setWipePassword(''); } }}
-        title="Wipe All Student Data"
-        subtitle="This action is permanent and irreversible."
-        icon={AlertTriangleIcon}
-        variant="danger"
-        stopBackdropClose
-        onCancel={() => { setShowWipeModal(false); setWipePassword(''); }}
-        onConfirm={handleWipeConfirm}
-        confirmText={wiping ? 'Exporting & Wiping…' : 'Export & Wipe Data'}
-        confirmDisabled={wiping || !wipePassword.trim()}
-        loading={wiping}
-      >
-        <div className="bg-rose-50 dark:bg-rose-950/25 rounded-2xl p-4 border border-rose-100 dark:border-rose-900/40">
-          <p className="text-xs font-black uppercase tracking-widest text-rose-600 dark:text-rose-400 mb-3">What will happen</p>
-          <div className="space-y-2.5">
-            {[
-              { icon: '📊', text: 'Export all student clearance statuses to Excel' },
-              { icon: '📋', text: 'Export all system audit logs to Excel' },
-              { icon: '🗑️', text: 'Permanently delete all student records' },
-            ].map((step, i) => (
-              <div key={i} className="flex items-start gap-3">
-                <span className="text-base leading-none mt-0.5">{step.icon}</span>
-                <p className="text-sm text-slate-700 dark:text-slate-300 font-medium leading-snug">{step.text}</p>
-              </div>
-            ))}
-          </div>
-        </div>
 
-        <div>
-          <label className="block text-xs font-black uppercase tracking-widest text-slate-400 dark:text-slate-500 mb-2">
-            Super Admin Password
-          </label>
-          <div className="relative">
-            <input
-              type={showWipePass ? 'text' : 'password'}
-              placeholder="Enter your password to confirm..."
-              value={wipePassword}
-              onChange={e => setWipePassword(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && !wiping && wipePassword.trim() && handleWipeConfirm()}
-              className="w-full p-4 pr-20 border-2 border-slate-200 dark:border-slate-700 focus:border-rose-500 dark:focus:border-rose-400 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-mono font-bold outline-none transition shadow-inner focus:ring-4 focus:ring-rose-500/15"
-              autoFocus
-            />
-            <button
-              type="button"
-              onClick={() => setShowWipePass(v => !v)}
-              className="absolute right-5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 uppercase"
-            >
-              {showWipePass ? 'Hide' : 'Show'}
-            </button>
-          </div>
-        </div>
-      </FormModal>
     </div>
   );
 };

@@ -4,8 +4,7 @@ import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon, LockIcon } from '../..
 import { AppContext } from '../../context/AppContext';
 import { Card, SecretKeyModal } from '../../components/Navigation';
 import { TablePagination } from '../../components/TablePagination';
-import { paginateList } from '../../utils/seedTestStudents';
-import { resolveStudentDeptCode, getDeptFilterToggleNext } from '../../utils/helpers';
+import { resolveStudentDeptCode, getDeptFilterToggleNext, paginateList } from '../../utils/helpers';
 
 const ValidatorStudentsPage = () => {
   const { students, setStudents, currentUser, showToast, showConfirm, logAction, courses, departments, yearLevels, signingEnabled, validators } = useContext(AppContext);

@@ -8,7 +8,7 @@ import { FormModal, ModalFooter } from '../../components/Navigation';
 import { CalendarIcon, FileCheckIcon, UserIcon } from '../../icons';
 import { TablePagination } from '../../components/TablePagination';
 import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays, resolveStudentDeptCode, getDeptFilterToggleNext } from '../../utils/helpers';
-import { buildTestStudents, isTestStudentId, paginateList, TEST_STUDENT_COUNT, TEST_STUDENT_PASSWORD } from '../../utils/seedTestStudents';
+import { paginateList } from '../../utils/helpers';
 import bcrypt from 'bcryptjs';
 
 const EditDaysModal = ({ student, onClose, onConfirm }) => {
@@ -238,7 +238,6 @@ const StudentsPage = () => {
   const [activeYearFilters, setActiveYearFilters] = useState([]);
   const [activeDeptFilters, setActiveDeptFilters] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
-  const [isSeeding, setIsSeeding] = useState(false);
   const itemsPerPage = 15;
 
   const filteredStudents = useMemo(() => students.filter(s => {
@@ -340,56 +339,7 @@ const StudentsPage = () => {
     setActiveCourseFilters(next.activeCourseFilters);
   };
 
-  const handleSeedTestStudents = async () => {
-    if (!await showConfirm(
-      `Create ${TEST_STUDENT_COUNT} test students (TEST-0001 … TEST-${String(TEST_STUDENT_COUNT).padStart(4, '0')})?\n\nPassword for all: ${TEST_STUDENT_PASSWORD}`,
-      'Generate Test Students',
-      false
-    )) return;
 
-    setIsSeeding(true);
-    try {
-      const existingIds = new Set(students.map(s => s.id));
-      const passwordHash = bcrypt.hashSync(TEST_STUDENT_PASSWORD, 10);
-      const toInsert = buildTestStudents(passwordHash, existingIds);
-      if (toInsert.length === 0) {
-        return showToast('All test students already exist.', 'success');
-      }
-
-      const chunkSize = 25;
-      const inserted = [];
-      for (let i = 0; i < toInsert.length; i += chunkSize) {
-        const chunk = toInsert.slice(i, i + chunkSize);
-        const { error } = await supabase.from('students').insert(chunk);
-        if (error) throw new Error(error.message);
-        inserted.push(...chunk);
-      }
-
-      setStudents(prev => [...prev, ...inserted].sort((a, b) => (a.lastname || '').localeCompare(b.lastname || '')));
-      showToast(`Created ${inserted.length} test student(s). Login: TEST-0001 / ${TEST_STUDENT_PASSWORD}`, 'success');
-      if (logAction) logAction(currentUser, 'Seeded Test Students', `Created ${inserted.length} placeholder student records`);
-    } catch (err) {
-      showToast(`Seed failed: ${err.message}`, 'error');
-    } finally {
-      setIsSeeding(false);
-    }
-  };
-
-  const handleRemoveTestStudents = async () => {
-    const testIds = students.filter(s => isTestStudentId(s.id)).map(s => s.id);
-    if (testIds.length === 0) return showToast('No test students found.', 'error');
-    if (!await showConfirm(`Delete ${testIds.length} test student(s) (IDs starting with TEST-)?`, 'Remove Test Students', true)) return;
-
-    const rollback = [...students];
-    setStudents(students.filter(s => !isTestStudentId(s.id)));
-    const { error } = await supabase.from('students').delete().in('id', testIds);
-    if (error) {
-      setStudents(rollback);
-      return showToast(error.message, 'error');
-    }
-    showToast(`Removed ${testIds.length} test student(s).`, 'success');
-    if (logAction) logAction(currentUser, 'Removed Test Students', `Deleted ${testIds.length} TEST-* records`);
-  };
 
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({
@@ -572,57 +522,13 @@ const StudentsPage = () => {
     showToast(`Clearance updated for ${student.name}!`);
     logAction(currentUser, 'Edited Clearance', `Superadmin manually updated clearance map for ${student.name}`);
   };
-  const handleRepairDepartments = async () => {
-    const toRepair = students.filter(s => {
-      const dCode = (s.department || "").trim();
-      const dName = (s.dept || "").trim();
-      return (!dCode || dCode === 'Unassigned') && dName !== '';
-    });
 
-    if (toRepair.length === 0) return showToast("No students require department repair.", "success");
-
-    if (!await showConfirm(`This will repair ${toRepair.length} student records by mapping their department name to the official code. Proceed?`, "Bulk Data Repair", false)) return;
-
-    let successCount = 0;
-    const nameToCode = {};
-    departments.forEach(d => { 
-      if (d.name) nameToCode[d.name.trim().toLowerCase()] = d.code; 
-    });
-
-    for (const s of toRepair) {
-      const code = nameToCode[(s.dept || "").trim().toLowerCase()];
-      if (code) {
-        const { error } = await supabase.from('students').update({ dept: code }).eq('id', s.id);
-        if (!error) successCount++;
-      } else if (Object.values(nameToCode).includes((s.dept || "").trim().toUpperCase())) {
-        const manualCode = (s.dept || "").trim().toUpperCase();
-        const { error } = await supabase.from('students').update({ dept: manualCode }).eq('id', s.id);
-        if (!error) successCount++;
-      }
-    }
-
-    showToast(`Successfully repaired ${successCount} out of ${toRepair.length} student records.`, "success");
-    logAction(currentUser, 'Data Repair', `Repaired department codes for ${successCount} students.`);
-  };
 
   return (
     <Card className="min-h-full h-fit relative">
       <div className="flex justify-between items-center mb-6 flex-wrap gap-3">
         <h2 className="text-2xl font-black text-slate-800 dark:text-white">Student Masterlist</h2>
         <div className="flex items-center gap-2 flex-wrap">
-          {students.some(s => (!s.department || s.department === 'Unassigned') && (s.dept || '').trim() !== '') && (
-            <button onClick={handleRepairDepartments} className="bg-amber-100 text-amber-700 px-4 py-2 rounded-lg font-bold hover:bg-amber-200 transition shadow-sm flex items-center gap-2 text-sm border border-amber-200">
-              🛠 Repair Data
-            </button>
-          )}
-          <button onClick={handleSeedTestStudents} disabled={isSeeding} className="bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300 px-4 py-2 rounded-lg font-bold hover:bg-violet-200 transition shadow-sm flex items-center gap-2 text-sm border border-violet-200 dark:border-violet-800 disabled:opacity-50">
-            {isSeeding ? 'Generating…' : '+ 100 Test Students'}
-          </button>
-          {students.some(s => isTestStudentId(s.id)) && (
-            <button onClick={handleRemoveTestStudents} className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 px-4 py-2 rounded-lg font-bold hover:bg-slate-200 dark:hover:bg-slate-700 transition shadow-sm text-sm border border-slate-200 dark:border-slate-700">
-              Remove Test Data
-            </button>
-          )}
           <button onClick={exportToExcel} className="bg-emerald-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-emerald-700 transition shadow-md flex items-center gap-2 text-sm">
             📊 Export Excel
           </button>

@@ -1,6 +1,7 @@
 import React, { useState, useContext, useMemo } from 'react';
 import { supabase } from '../../supabaseClient';
-import { BookIcon, KeyIcon, ShieldIcon, UserIcon } from '../../icons';
+import { BookIcon, KeyIcon, ShieldIcon, UserIcon, AlertTriangleIcon } from '../../icons';
+import * as XLSX from 'xlsx';
 import { AppContext } from '../../context/AppContext';
 import { Card, FormModal, modalLabelClass } from '../../components/Navigation';
 import { computeExpirationDate, getAccountStatus, getDepartmentForCourse, getRemainingDays, resolveStudentDeptCode } from '../../utils/helpers';
@@ -27,7 +28,7 @@ const selectClass =
   'w-full px-3 py-2.5 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]/20 focus:border-[#092B9C] dark:focus:border-blue-500';
 
 const StudentProfilePage = () => {
-  const { currentUser, setCurrentUser, students, setStudents, courses, departments, yearLevels, showToast } = useContext(AppContext);
+  const { currentUser, setCurrentUser, students, setStudents, courses, departments, yearLevels, showToast, offices, adminUsers, logAction } = useContext(AppContext);
   const isStudent = currentUser?.roleType === 'Student';
   const student = isStudent ? (students.find(s => s.id === currentUser?.id) || currentUser) : currentUser;
 
@@ -377,6 +378,130 @@ const StudentProfilePage = () => {
     closeKeyModal();
   };
 
+  // --- Wipe All Data: Password Modal State ---
+  const [showWipeModal, setShowWipeModal] = useState(false);
+  const [wipePassword, setWipePassword] = useState('');
+  const [showWipePass, setShowWipePass] = useState(false);
+  const [wiping, setWiping] = useState(false);
+
+  const getStudentOfficeStatus = (student, office) => {
+    if (!student || !student.office_clearances) return 'Pending';
+    if (student.office_clearances[office]) return student.office_clearances[office];
+    const scopedKey = Object.keys(student.office_clearances).find(k => k.endsWith(` ${office}`));
+    if (scopedKey) return student.office_clearances[scopedKey];
+    return 'Pending';
+  };
+
+  const exportBackupExcel = async (filePrefix = 'SVCI_Backup', extraLogEntry = null) => {
+    const today = new Date().toISOString().split('T')[0];
+    const formatTime = (ts) => {
+      if (!ts) return '—';
+      return new Date(ts).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' });
+    };
+
+    try {
+      const wb1 = XLSX.utils.book_new();
+      const studentHeaders = ['Student ID', 'Name', 'Course', 'Year Level', 'Email', 'Overall Status', ...offices.map(o => `[${o}]`), 'Account Expiry'];
+      const studentRows = students.map(s => {
+        const cleared = offices.filter(o => getStudentOfficeStatus(s, o) === 'Cleared').length;
+        const total = offices.length;
+        const overallStatus = total === 0 ? 'N/A' : cleared === total ? '100% Cleared' : `${Math.round((cleared / total) * 100)}% (${cleared}/${total})`;
+        return [
+          s.id,
+          s.name || `${s.firstname || ''} ${s.lastname || ''}`.trim(),
+          s.course || '—',
+          s.year_level || s.yearLevel || '—',
+          s.email || '—',
+          overallStatus,
+          ...offices.map(o => getStudentOfficeStatus(s, o)),
+          s.expiry_date ? formatTime(s.expiry_date) : '—'
+        ];
+      });
+      const ws1 = XLSX.utils.aoa_to_sheet([studentHeaders, ...studentRows]);
+      ws1['!cols'] = [
+        { wch: 14 }, { wch: 28 }, { wch: 22 }, { wch: 12 }, { wch: 30 }, { wch: 18 },
+        ...offices.map(() => ({ wch: 14 })), { wch: 20 }
+      ];
+      XLSX.utils.book_append_sheet(wb1, ws1, 'Student Clearance Status');
+      XLSX.writeFile(wb1, `${filePrefix}_Students_${today}.xlsx`);
+    } catch (err) {
+      showToast(`Student export failed: ${err.message}`, 'error');
+    }
+
+    await new Promise(r => setTimeout(r, 800));
+
+    try {
+      const { data: auditLogs, error: logsError } = await supabase
+        .from('audit_logs')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (logsError) throw new Error(logsError.message);
+
+      const wb2 = XLSX.utils.book_new();
+      const logHeaders = ['Date & Time', 'User Name', 'Role', 'Action', 'Details', 'IP Address', 'Device', 'Browser', 'OS'];
+
+      const syntheticRow = extraLogEntry ? [[
+        formatTime(new Date().toISOString()),
+        extraLogEntry.user_name || '—',
+        extraLogEntry.user_role || '—',
+        extraLogEntry.action || '—',
+        extraLogEntry.details || '—',
+        '—', '—', '—', '—'
+      ]] : [];
+
+      const logRows = [
+        ...syntheticRow,
+        ...(auditLogs || []).map(log => [
+          formatTime(log.created_at),
+          log.user_name || '—',
+          log.user_role || '—',
+          log.action || '—',
+          log.details || '—',
+          log.ip_address || '—',
+          log.device || '—',
+          log.browser || '—',
+          log.os || '—'
+        ])
+      ];
+
+      const ws2 = XLSX.utils.aoa_to_sheet([logHeaders, ...logRows]);
+      ws2['!cols'] = [
+        { wch: 22 }, { wch: 25 }, { wch: 20 }, { wch: 25 }, { wch: 45 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 15 }
+      ];
+      XLSX.utils.book_append_sheet(wb2, ws2, 'Audit Logs');
+      XLSX.writeFile(wb2, `${filePrefix}_AuditLogs_${today}.xlsx`);
+    } catch (err) {
+      showToast(`Audit log export failed: ${err.message}`, 'error');
+    }
+  };
+
+  const handleWipeConfirm = async () => {
+    const adminRecord = adminUsers.find(
+      u => (u.id === currentUser?.id || u.email === currentUser?.email) && u.role === 'Super Admin'
+    );
+    const expectedPassword = adminRecord?.password || currentUser?.password || '';
+    if (!expectedPassword || !bcrypt.compareSync(wipePassword.trim(), expectedPassword)) {
+      showToast('Incorrect password. Wipe was NOT performed.', 'error');
+      return;
+    }
+
+    setWiping(true);
+    await exportBackupExcel('SVCI_PreWipe_Backup');
+
+    const allIds = students.map(s => s.id);
+    for (let i = 0; i < allIds.length; i += 100) {
+      await supabase.from('students').delete().in('id', allIds.slice(i, i + 100));
+    }
+
+    if (logAction) logAction(currentUser, 'System Wipe', `Permanently deleted all ${allIds.length} student accounts. Pre-wipe Excel backup was auto-exported.`);
+    showToast('All student data wiped. Backup Excel exported successfully.', 'success');
+
+    setWiping(false);
+    setShowWipeModal(false);
+    setWipePassword('');
+  };
+
   const studentDept = useMemo(() => (
     getDepartmentForCourse(student?.course, departments)
       || departments.find(d => (d.code || '').toLowerCase() === (student?.department || '').toLowerCase())
@@ -648,6 +773,29 @@ const StudentProfilePage = () => {
               )}
             </div>
           </Card>
+
+          {currentUser?.role === 'Super Admin' && (
+            <Card className="!p-0 overflow-hidden border-rose-200 dark:border-rose-900/50 bg-rose-50/50 dark:bg-rose-950/20">
+              <div className="px-6 py-4 border-b border-rose-100 dark:border-rose-900/50 flex items-center gap-2">
+                <AlertTriangleIcon className="w-5 h-5 text-rose-600 dark:text-rose-400" />
+                <h2 className="font-bold text-rose-700 dark:text-rose-400">Danger Zone</h2>
+              </div>
+              <div className="p-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (students.length === 0) return showToast("No students to wipe.", "error");
+                    setWipePassword('');
+                    setShowWipePass(false);
+                    setShowWipeModal(true);
+                  }}
+                  className="w-full flex justify-center items-center gap-2 py-3 font-bold rounded-xl shadow-md transition bg-rose-600 hover:bg-rose-700 text-white text-sm"
+                >
+                  <AlertTriangleIcon className="w-4 h-4" /> Wipe All Student Data
+                </button>
+              </div>
+            </Card>
+          )}
           </div>
         </div>
       </div>
@@ -943,6 +1091,61 @@ const StudentProfilePage = () => {
               autoComplete="off"
               autoFocus 
             />
+          </div>
+        </div>
+      </FormModal>
+
+      <FormModal
+        isOpen={showWipeModal}
+        onClose={() => { if (!wiping) { setShowWipeModal(false); setWipePassword(''); } }}
+        title="Wipe All Student Data"
+        subtitle="This action is permanent and irreversible."
+        icon={AlertTriangleIcon}
+        variant="danger"
+        stopBackdropClose
+        onCancel={() => { setShowWipeModal(false); setWipePassword(''); }}
+        onConfirm={handleWipeConfirm}
+        confirmText={wiping ? 'Exporting & Wiping…' : 'Export & Wipe Data'}
+        confirmDisabled={wiping || !wipePassword.trim()}
+        loading={wiping}
+      >
+        <div className="bg-rose-50 dark:bg-rose-950/25 rounded-2xl p-4 border border-rose-100 dark:border-rose-900/40">
+          <p className="text-xs font-black uppercase tracking-widest text-rose-600 dark:text-rose-400 mb-3">What will happen</p>
+          <div className="space-y-2.5">
+            {[
+              { icon: '📊', text: 'Export all student clearance statuses to Excel' },
+              { icon: '📋', text: 'Export all system audit logs to Excel' },
+              { icon: '🗑️', text: 'Permanently delete all student records' },
+            ].map((step, i) => (
+              <div key={i} className="flex items-start gap-3">
+                <span className="text-base leading-none mt-0.5">{step.icon}</span>
+                <p className="text-sm text-slate-700 dark:text-slate-300 font-medium leading-snug">{step.text}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-black uppercase tracking-widest text-slate-400 dark:text-slate-500 mb-2">
+            Super Admin Password
+          </label>
+          <div className="relative">
+            <input
+              type={showWipePass ? 'text' : 'password'}
+              placeholder="Enter your password to confirm..."
+              value={wipePassword}
+              onChange={e => setWipePassword(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && !wiping && wipePassword.trim() && handleWipeConfirm()}
+              className="w-full p-4 pr-20 border-2 border-slate-200 dark:border-slate-700 focus:border-rose-500 dark:focus:border-rose-400 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-mono font-bold outline-none transition shadow-inner focus:ring-4 focus:ring-rose-500/15"
+              autoFocus
+            />
+            <button
+              type="button"
+              onClick={() => setShowWipePass(v => !v)}
+              className="absolute right-5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 uppercase"
+            >
+              {showWipePass ? 'Hide' : 'Show'}
+            </button>
           </div>
         </div>
       </FormModal>

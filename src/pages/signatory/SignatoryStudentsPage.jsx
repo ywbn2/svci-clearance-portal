@@ -6,8 +6,7 @@ import { AppContext } from '../../context/AppContext';
 import * as XLSX from 'xlsx';
 import { Card, SecretKeyModal } from '../../components/Navigation';
 import { TablePagination } from '../../components/TablePagination';
-import { paginateList } from '../../utils/seedTestStudents';
-import { resolveStudentDeptCode, getDeptFilterToggleNext } from '../../utils/helpers';
+import { resolveStudentDeptCode, getDeptFilterToggleNext, paginateList } from '../../utils/helpers';
 
 
 const SignatoryStudentsPage = () => {
@@ -530,14 +529,6 @@ const SignatoryStudentsPage = () => {
     const validatorOfficeKey = matchingValidator.office;
     const studentName = student.name || `${student.firstname || ''} ${student.lastname || ''}`.trim();
 
-    // Confirm intent with a danger prompt
-    const confirmed = await showConfirm(
-      `You are about to override the validator approval for ${studentName} at ${office}. This action cannot be undone and will be permanently recorded in the audit log. Only proceed if the Validator is genuinely unavailable.`,
-      'Confirm Validation Override',
-      true
-    );
-    if (!confirmed) return;
-
     // Require the signatory's own secret key to confirm identity
     const enteredKey = await requestSecretKey(student);
     if (!enteredKey) return;
@@ -621,14 +612,6 @@ const SignatoryStudentsPage = () => {
     if (targetStudents.length === 0) {
       return showToast('No selected students require validator override.', 'error');
     }
-
-    // Confirm intent with a danger prompt
-    const confirmed = await showConfirm(
-      `You are about to override validator approval for ${targetStudents.length} selected student(s) at ${office}. This action cannot be undone and will be permanently recorded in the audit log. Only proceed if the Validator is genuinely unavailable.`,
-      'Confirm Bulk Validation Override',
-      true
-    );
-    if (!confirmed) return;
 
     // Require the signatory's own secret key to confirm identity
     const enteredKey = await requestSecretKey({ name: `${targetStudents.length} selected student(s)`, office_clearances: {} });

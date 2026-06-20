@@ -78,4 +78,20 @@ export const getScopedOfficeName = (office, deptCode) => {
   if (office === "Department Dean") return `${deptCode} Dean`;
   return office;
 };
+
+export const paginateList = (list, page, itemsPerPage) => {
+  const total = list.length;
+  const totalPages = Math.max(1, Math.ceil(total / itemsPerPage));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = (safePage - 1) * itemsPerPage;
+  return {
+    items: list.slice(start, start + itemsPerPage),
+    total,
+    totalPages,
+    currentPage: safePage,
+    startIndex: total === 0 ? 0 : start + 1,
+    endIndex: Math.min(safePage * itemsPerPage, total),
+  };
+};
+
 // ────────────────────────────────────────────────────────────────

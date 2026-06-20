@@ -3,7 +3,7 @@ import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
 import { FormModal } from '../../components/Navigation';
-import { CheckCircleIcon, KeyIcon } from '../../icons';
+import { CheckCircleIcon, KeyIcon, BuildingIcon, ShieldIcon, LockIcon } from '../../icons';
 import bcrypt from 'bcryptjs';
 
 // Validator-specific roles
@@ -243,7 +243,7 @@ const ValidatorsPage = () => {
               <div key={group} className="overflow-x-auto border dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800/50 shadow-sm animate-fade-in">
                 <div className="bg-slate-100 dark:bg-slate-900/80 p-4 border-b dark:border-slate-700 flex justify-between items-center">
                   <h3 className="font-black text-slate-800 dark:text-white uppercase tracking-widest text-xs flex items-center gap-2">
-                    {group.includes('Department') ? <span className="text-violet-500 text-sm">🏢</span> : <span className="text-cyan-500 text-sm">🛡️</span>}
+                    {group.includes('Department') ? <BuildingIcon className="w-4 h-4 text-violet-500 shrink-0" /> : <ShieldIcon className="w-4 h-4 text-cyan-500 shrink-0" />}
                     {group}
                   </h3>
                   <span className="bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 px-3 py-1 rounded-full text-[10px] font-bold">
@@ -340,7 +340,7 @@ const ValidatorsPage = () => {
                   <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl p-3 flex items-center gap-3">
                     <span className="text-xs font-black text-slate-400 uppercase tracking-wider">Office</span>
                     <span className="bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400 px-3 py-1 rounded-lg text-sm font-bold flex items-center gap-1.5">
-                      🔒 {getAutoOfficeForRole(formData.role)}
+                      <LockIcon className="w-3.5 h-3.5 text-blue-800 dark:text-blue-400 shrink-0" /> {getAutoOfficeForRole(formData.role)}
                       <span className="text-[10px] text-slate-400 font-normal">(auto-assigned)</span>
                     </span>
                   </div>

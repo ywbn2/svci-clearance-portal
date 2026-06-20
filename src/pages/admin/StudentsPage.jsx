@@ -5,7 +5,7 @@ import { AppContext } from '../../context/AppContext';
 import * as XLSX from 'xlsx';
 import { Card } from '../../components/Navigation';
 import { FormModal, ModalFooter } from '../../components/Navigation';
-import { CalendarIcon, FileCheckIcon, UserIcon } from '../../icons';
+import { CalendarIcon, FileCheckIcon, UserIcon, AlertTriangleIcon } from '../../icons';
 import { TablePagination } from '../../components/TablePagination';
 import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays, resolveStudentDeptCode, getDeptFilterToggleNext } from '../../utils/helpers';
 import { paginateList } from '../../utils/helpers';
@@ -530,7 +530,7 @@ const StudentsPage = () => {
         <h2 className="text-2xl font-black text-slate-800 dark:text-white">Student Masterlist</h2>
         <div className="flex items-center gap-2 flex-wrap">
           <button onClick={exportToExcel} className="bg-emerald-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-emerald-700 transition shadow-md flex items-center gap-2 text-sm">
-            📊 Export Excel
+            Export Excel
           </button>
           <button onClick={() => handleOpenModal()} className="bg-[#092B9C] text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-md">+ Add Student</button>
         </div>
@@ -656,7 +656,7 @@ const StudentsPage = () => {
                    const rem = getRemainingDays(student.expiration_date);
                    if (rem === null) return <span className="text-slate-400 text-sm">—</span>;
                    if (rem <= 0) return <span className="text-sm font-black text-rose-600">Expired</span>;
-                   if (rem <= 7) return <span className="text-sm font-black text-amber-600 animate-pulse">⚠ {rem}d left</span>;
+                   if (rem <= 7) return <span className="text-sm font-black text-amber-600 animate-pulse flex items-center gap-1"><AlertTriangleIcon className="w-3.5 h-3.5 shrink-0" /> {rem}d left</span>;
                    return <span className="text-sm font-bold text-slate-600 dark:text-slate-400">{rem} days</span>;
                  })()}</td>
                  <td className="p-4">

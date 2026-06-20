@@ -157,9 +157,9 @@ const DependencyManagementPage = () => {
       {/* Tab Navigation */}
       <div className="flex gap-1 border-b dark:border-slate-700">
         {[
-          { id: 'overview', label: '📋 Overview', icon: '📋' },
-          { id: 'signing-order', label: '📊 Signing Order', icon: '📊' },
-          { id: 'manage', label: '⚙️ Manage Dependencies', icon: '⚙️' }
+          { id: 'overview', label: 'Overview', icon: '' },
+          { id: 'signing-order', label: 'Signing Order', icon: '' },
+          { id: 'manage', label: 'Manage Dependencies', icon: '' }
         ].map(tab => (
           <button
             key={tab.id}
@@ -275,7 +275,7 @@ const DependencyManagementPage = () => {
               {/* Help Text */}
               <div className="mt-6 p-3 bg-blue-100 dark:bg-blue-900/30 rounded-lg border border-blue-300 dark:border-blue-700">
                 <p className="text-sm text-blue-800 dark:text-blue-300">
-                  ℹ️ This sequence is automatically calculated based on your dependency rules to ensure proper workflow.
+                  This sequence is automatically calculated based on your dependency rules to ensure proper workflow.
                 </p>
               </div>
             </Card>
@@ -372,8 +372,8 @@ const DependencyManagementPage = () => {
                   }[tier];
 
                   const badgeLabel = {
-                    critical: '🟣 Critical', hard: '🔴 Hard', challenging: '🟠 Challenging',
-                    medium: '🟡 Medium', easy: '🫨 Easy', free: '🟢 Free'
+                    critical: 'Critical', hard: 'Hard', challenging: 'Challenging',
+                    medium: 'Medium', easy: 'Easy', free: 'Free'
                   }[tier];
 
                   return (
@@ -563,7 +563,7 @@ const DependencyManagementPage = () => {
                 {getDownstreamDeps(editingOffice).length > 0 && (
                   <div className="p-4 bg-amber-50 dark:bg-amber-900/20 border-l-4 border-amber-400 rounded-lg">
                     <p className="text-sm text-amber-800 dark:text-amber-300">
-                      <strong>⚠️ Dependencies:</strong> These offices depend on {editingOffice}: <span className="font-bold">{getDownstreamDeps(editingOffice).join(', ')}</span>
+                      <strong>Dependencies:</strong> These offices depend on {editingOffice}: <span className="font-bold">{getDownstreamDeps(editingOffice).join(', ')}</span>
                     </p>
                   </div>
                 )}

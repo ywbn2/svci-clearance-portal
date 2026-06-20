@@ -269,7 +269,7 @@ export const generateClearancePDF = async (student, studentDeptName, studentYear
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   doc.setTextColor(120, 120, 120);
-  doc.text("✂️ Cut Here - Student Copy & School Copy ✂️", 105, 144.2, { align: "center" });
+  doc.text("--- Cut Here - Student Copy & School Copy ---", 105, 144.2, { align: "center" });
 
   // Draw Copy 2 (Bottom)
   drawCopy(152);

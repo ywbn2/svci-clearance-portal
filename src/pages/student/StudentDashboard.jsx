@@ -246,7 +246,7 @@ const StudentDashboardPage = () => {
               : <AlertTriangleIcon className="w-7 h-7 text-amber-500 shrink-0" />}
             <div>
               <p className={`font-black text-base leading-tight ${allCleared ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                {allCleared ? '✅ Fully Cleared' : `${effectiveOffices.length > 0 ? Math.round((signedCount / effectiveOffices.length) * 100) : 0}% Complete`}
+                {allCleared ? 'Fully Cleared' : `${effectiveOffices.length > 0 ? Math.round((signedCount / effectiveOffices.length) * 100) : 0}% Complete`}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {allCleared ? 'All offices approved!' : `${signedCount} of ${effectiveOffices.length} offices signed`}

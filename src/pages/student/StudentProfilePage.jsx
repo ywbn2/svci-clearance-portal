@@ -1,6 +1,6 @@
 import React, { useState, useContext, useMemo } from 'react';
 import { supabase } from '../../supabaseClient';
-import { BookIcon, KeyIcon, ShieldIcon, UserIcon, AlertTriangleIcon } from '../../icons';
+import { BookIcon, KeyIcon, ShieldIcon, UserIcon, AlertTriangleIcon, FileTextIcon, Trash2Icon } from '../../icons';
 import * as XLSX from 'xlsx';
 import { AppContext } from '../../context/AppContext';
 import { Card, FormModal, modalLabelClass } from '../../components/Navigation';
@@ -1113,12 +1113,12 @@ const StudentProfilePage = () => {
           <p className="text-xs font-black uppercase tracking-widest text-rose-600 dark:text-rose-400 mb-3">What will happen</p>
           <div className="space-y-2.5">
             {[
-              { icon: '📊', text: 'Export all student clearance statuses to Excel' },
-              { icon: '📋', text: 'Export all system audit logs to Excel' },
-              { icon: '🗑️', text: 'Permanently delete all student records' },
+              { icon: <FileTextIcon className="w-4 h-4 text-emerald-500 mt-0.5 shrink-0" />, text: 'Export all student clearance statuses to Excel' },
+              { icon: <FileTextIcon className="w-4 h-4 text-blue-500 mt-0.5 shrink-0" />, text: 'Export all system audit logs to Excel' },
+              { icon: <Trash2Icon className="w-4 h-4 text-rose-500 mt-0.5 shrink-0" />, text: 'Permanently delete all student records' },
             ].map((step, i) => (
               <div key={i} className="flex items-start gap-3">
-                <span className="text-base leading-none mt-0.5">{step.icon}</span>
+                {step.icon}
                 <p className="text-sm text-slate-700 dark:text-slate-300 font-medium leading-snug">{step.text}</p>
               </div>
             ))}

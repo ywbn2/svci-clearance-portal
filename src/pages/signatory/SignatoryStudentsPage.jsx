@@ -11,7 +11,7 @@ import { resolveStudentDeptCode, getDeptFilterToggleNext } from '../../utils/hel
 
 
 const SignatoryStudentsPage = () => {
-  const { students, setStudents, currentUser, showToast, showConfirm, logAction, courses, departments, yearLevels, signingEnabled, validators: contextValidators, officeDependencies } = useContext(AppContext);
+  const { students, setStudents, currentUser, showToast, showConfirm, logAction, courses, departments, yearLevels, signingEnabled, validators: contextValidators, officeDependencies, isOfficeLocked } = useContext(AppContext);
   const [search, setSearch] = useState('');
   const [selectedStudents, setSelectedStudents] = useState([]);
   
@@ -121,11 +121,7 @@ const SignatoryStudentsPage = () => {
   const isValidatorApproved = (student) => {
     if (!officeHasValidator) return true; // No validator assigned → treat as always approved
     const approvals = student.requirement_approvals || {};
-    // Check normalized form, raw session form
-    if (approvals[currentUserOffice] === 'Approved') return true;
-    if (approvals[currentUser?.office] === 'Approved') return true;
-    // Also check against the validator's actual canonical office name from DB
-    // (RPC stores approval under the validator's DB office, not the signatory's office)
+    // Check the validator's canonical DB office key first and honor explicit 'Pending'
     const matchingValidator = (validatorsList || []).find(v => {
       const vOffice = normalizeOfficeName(v.office);
       const vDept = (v.dept_code || '').trim().toUpperCase();
@@ -134,8 +130,21 @@ const SignatoryStudentsPage = () => {
       if (!currentUserDeptCode && !vDept) return true;
       return false;
     });
-    if (matchingValidator && approvals[matchingValidator.office] === 'Approved') return true;
+    if (matchingValidator && Object.prototype.hasOwnProperty.call(approvals, matchingValidator.office)) {
+      return approvals[matchingValidator.office] === 'Approved';
+    }
+    if (Object.prototype.hasOwnProperty.call(approvals, currentUserOffice)) {
+      return approvals[currentUserOffice] === 'Approved';
+    }
+    if (currentUser?.office && Object.prototype.hasOwnProperty.call(approvals, currentUser.office)) {
+      return approvals[currentUser.office] === 'Approved';
+    }
     return false;
+  };
+
+  const isStudentLockedForOffice = (student) => {
+    const deptCode = resolveStudentDeptCode(student, departments);
+    return isOfficeLocked(currentUser?.office, student.office_clearances, deptCode);
   };
 
   const filtered = useMemo(() => {
@@ -152,8 +161,8 @@ const SignatoryStudentsPage = () => {
   }, [visibleStudents, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, departments]);
 
   const validatorReadyCount = useMemo(
-    () => filtered.filter(s => isValidatorApproved(s) && getCurrentClearanceStatus(s) !== 'Cleared').length,
-    [filtered, validatorsList, currentUser]
+    () => filtered.filter(s => isValidatorApproved(s) && getCurrentClearanceStatus(s) !== 'Cleared' && !isStudentLockedForOffice(s)).length,
+    [filtered, validatorsList, currentUser, officeDependencies, departments]
   );
 
   const pagination = useMemo(
@@ -164,6 +173,7 @@ const SignatoryStudentsPage = () => {
 
   useEffect(() => {
     setCurrentPage(1);
+    setSelectedStudents([]);
   }, [search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters]);
 
   useEffect(() => {
@@ -200,11 +210,11 @@ const SignatoryStudentsPage = () => {
   const [keyInput, setKeyInput] = useState('');
   const [showSecretKey, setShowSecretKey] = useState(false);
 
-  const requestSecretKey = (student) => {
+  const requestSecretKey = (student, action = 'Cleared') => {
     return new Promise((resolve) => {
       setKeyInput('');
       setShowSecretKey(false);
-      setKeyModalState({ student, resolve });
+      setKeyModalState({ student, action, resolve });
     });
   };
 
@@ -271,25 +281,35 @@ const SignatoryStudentsPage = () => {
 
   const handleBulkAction = async (actionType) => {
     const office = currentUser?.office;
-    // Check validator approval for approve action (only if office has a validator assigned)
-    if (actionType === 'Cleared' && officeHasValidator) {
-      const studentsToApprove = filtered.filter(s => selectedStudents.includes(s.id));
-      const withoutValidatorApproval = studentsToApprove.filter(s => !isValidatorApproved(s));
-      if (withoutValidatorApproval.length > 0) {
-        showToast(`${withoutValidatorApproval.length} selected student(s) have not been approved by Validator yet. Only students with Validator approval can be approved by you.`, 'error');
+    const targetStudents = filtered.filter(s => selectedStudents.includes(s.id));
+    if (targetStudents.length === 0) {
+      return showToast('No visible selected students to update.', 'error');
+    }
+
+    if (actionType === 'Cleared') {
+      const lockedStudents = targetStudents.filter(s => isStudentLockedForOffice(s));
+      if (lockedStudents.length > 0) {
+        const prereqs = (officeDependencies?.[office] || []).join(', ');
+        showToast(`${lockedStudents.length} selected student(s) are locked until prerequisite office(s) are cleared: ${prereqs}.`, 'error');
         return;
       }
+      if (officeHasValidator) {
+        const withoutValidatorApproval = targetStudents.filter(s => !isValidatorApproved(s));
+        if (withoutValidatorApproval.length > 0) {
+          showToast(`${withoutValidatorApproval.length} selected student(s) have not been approved by Validator yet. Only students with Validator approval can be approved by you.`, 'error');
+          return;
+        }
+      }
     }
-    const enteredKey = await requestSecretKey({ name: `${selectedStudents.length} selected student(s)`, office_clearances: {} });
+    const targetIds = targetStudents.map(s => s.id);
+    const enteredKey = await requestSecretKey({ name: `${targetIds.length} selected student(s)`, office_clearances: {} }, actionType);
     if (!enteredKey) return;
 
     const actionName = actionType === 'Cleared' ? 'approve' : 'remove approval for';
-    if (await showConfirm(`Are you sure you want to ${actionName} clearance for ${selectedStudents.length} selected students at once?`)) {
-      const office = currentUser?.office;
-      
+    if (await showConfirm(`Are you sure you want to ${actionName} clearance for ${targetIds.length} selected students at once?`)) {
       const { data, error } = await supabase.rpc('verify_and_bulk_sign_clearance', {
         p_signatory_email: currentUser?.email,
-        p_student_ids: selectedStudents,
+        p_student_ids: targetIds,
         p_entered_key: enteredKey,
         p_office_name: office,
         p_action: actionType
@@ -299,13 +319,13 @@ const SignatoryStudentsPage = () => {
         showToast(error.message, 'error');
       } else if (data.success) {
         setStudents(prev => prev.map(s => {
-          if (!selectedStudents.includes(s.id)) return s;
+          if (!targetIds.includes(s.id)) return s;
           return { ...s, office_clearances: { ...(s.office_clearances || {}), [data.key || effectiveOfficeKey]: actionType } };
         }));
         
         showToast(data.message);
         const bulkActionLabel = actionType === 'Cleared' ? 'Bulk Approved Clearance' : 'Bulk Revoked Clearance';
-        if (logAction) logAction(currentUser, bulkActionLabel, `Office: ${office} | ${selectedStudents.length} students updated`);
+        if (logAction) logAction(currentUser, bulkActionLabel, `Office: ${office} | ${targetIds.length} students updated`);
         setSelectedStudents([]);
       } else {
         showToast(data.message, 'error');
@@ -317,20 +337,27 @@ const SignatoryStudentsPage = () => {
     if (filtered.length === 0) return showToast('No students to approve.', 'error');
     const office = currentUser?.office;
 
-    // Check validator approval for all students (only if office has a validator assigned)
+    const pendingFiltered = filtered.filter(s => getCurrentClearanceStatus(s) !== 'Cleared');
+    if (pendingFiltered.length === 0) return showToast('All displayed students are already approved!', 'error');
+
+    const lockedStudents = pendingFiltered.filter(s => isStudentLockedForOffice(s));
+    if (lockedStudents.length > 0) {
+      const prereqs = (officeDependencies?.[office] || []).join(', ');
+      return showToast(`${lockedStudents.length} displayed student(s) are locked until prerequisite office(s) are cleared: ${prereqs}.`, 'error');
+    }
+
+    // Check validator approval for all pending students (only if office has a validator assigned)
     if (officeHasValidator) {
-      const withoutValidatorApproval = filtered.filter(s => !isValidatorApproved(s));
+      const withoutValidatorApproval = pendingFiltered.filter(s => !isValidatorApproved(s));
       if (withoutValidatorApproval.length > 0) {
         showToast(`${withoutValidatorApproval.length} displayed student(s) have not been approved by Validator. Only students with Validator approval can be approved.`, 'error');
         return;
       }
     }
-    const enteredKey = await requestSecretKey({ name: `all ${filtered.length} displayed student(s)`, office_clearances: {} });
+    const toUpdateIds = pendingFiltered.map(s => s.id);
+    const enteredKey = await requestSecretKey({ name: `all ${toUpdateIds.length} displayed student(s)`, office_clearances: {} }, 'Cleared');
     if (!enteredKey) return;
-    if (!await showConfirm(`Approve clearance for ALL ${filtered.length} displayed students at ${office}? This cannot be undone easily.`)) return;
-
-    const toUpdateIds = filtered.filter(s => getCurrentClearanceStatus(s) !== 'Cleared').map(s => s.id);
-    if (toUpdateIds.length === 0) return showToast('All displayed students are already approved!', 'error');
+    if (!await showConfirm(`Approve clearance for ALL ${toUpdateIds.length} displayed students at ${office}? This cannot be undone easily.`)) return;
 
     const { data, error } = await supabase.rpc('verify_and_bulk_sign_clearance', {
       p_signatory_email: currentUser?.email,
@@ -359,11 +386,11 @@ const SignatoryStudentsPage = () => {
     const office = currentUser?.office;
 
     const toUpdateIds = filtered
-      .filter(s => isValidatorApproved(s) && getCurrentClearanceStatus(s) !== 'Cleared')
+      .filter(s => isValidatorApproved(s) && getCurrentClearanceStatus(s) !== 'Cleared' && !isStudentLockedForOffice(s))
       .map(s => s.id);
 
     if (toUpdateIds.length === 0) {
-      return showToast('No validator-approved students pending signatory clearance in the current view.', 'error');
+      return showToast('No unlocked validator-approved students pending signatory clearance in the current view.', 'error');
     }
 
     const awaitingValidator = filtered.filter(
@@ -373,7 +400,7 @@ const SignatoryStudentsPage = () => {
     const enteredKey = await requestSecretKey({
       name: `${toUpdateIds.length} validator-ready student(s)`,
       office_clearances: {},
-    });
+    }, 'Cleared');
     if (!enteredKey) return;
 
     const confirmMessage = awaitingValidator > 0
@@ -412,7 +439,7 @@ const SignatoryStudentsPage = () => {
 
   const handleRevokeAll = async () => {
     if (filtered.length === 0) return showToast('No students to revoke.', 'error');
-    const enteredKey = await requestSecretKey({ name: `all ${filtered.length} displayed student(s)`, office_clearances: { [currentUser?.office]: 'Cleared' } });
+    const enteredKey = await requestSecretKey({ name: `all ${filtered.length} displayed student(s)`, office_clearances: { [currentUser?.office]: 'Cleared' } }, 'Pending');
     if (!enteredKey) return;
     if (!await showConfirm(`Remove clearance approval for ALL ${filtered.length} displayed students at ${currentUser?.office}? This is a major action.`, 'Confirm Revoke All', true)) return;
 
@@ -449,12 +476,16 @@ const SignatoryStudentsPage = () => {
     const currentStatus = getCurrentClearanceStatus(student);
     const newStatus = currentStatus === 'Pending' ? 'Cleared' : 'Pending';
 
-    // If approving (going Pending → Cleared), check validator has approved first
+    // If approving (going Pending → Cleared), check prerequisite dependencies & validator approval
+    if (newStatus === 'Cleared' && isStudentLockedForOffice(student)) {
+      const prereqs = (officeDependencies?.[office] || []).join(', ');
+      return showToast(`${student.name} cannot be cleared until prerequisite office(s) are cleared first: ${prereqs}.`, 'error');
+    }
     if (newStatus === 'Cleared' && officeHasValidator && !isValidatorApproved(student)) {
       return showToast(`${student.name} must be approved by the Validator before you can clear them.`, 'error');
     }
 
-    const enteredKey = await requestSecretKey(student);
+    const enteredKey = await requestSecretKey(student, newStatus);
     if (!enteredKey) return;
 
     const { data, error } = await supabase.rpc('verify_and_sign_clearance', {
@@ -677,6 +708,7 @@ const SignatoryStudentsPage = () => {
                       <div className="flex items-center justify-center">{(() => {
                         const isSigned = getCurrentClearanceStatus(s) === 'Cleared';
                         const validatorApproved = isValidatorApproved(s);
+                        const lockedByDeps = !isSigned && isStudentLockedForOffice(s);
                         if (!signingEnabled) {
                           return (
                             <button
@@ -686,6 +718,17 @@ const SignatoryStudentsPage = () => {
                               <LockIcon className="w-3.5 h-3.5 shrink-0" />
                               Disabled
                             </button>
+                          );
+                        }
+                        if (lockedByDeps) {
+                          return (
+                            <span
+                              title={`Requires: ${(officeDependencies?.[currentUser?.office] || []).join(', ')}`}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700"
+                            >
+                              <LockIcon className="w-3.5 h-3.5 shrink-0" />
+                              Locked
+                            </span>
                           );
                         }
                         if (officeHasValidator && !validatorApproved && !isSigned) {
@@ -751,7 +794,7 @@ const SignatoryStudentsPage = () => {
             <div className="p-6 space-y-5">
               <div className="rounded-2xl border border-blue-200/70 dark:border-blue-800/40 bg-gradient-to-br from-blue-50 via-white to-blue-50 dark:from-blue-950/30 dark:via-slate-900 dark:to-blue-950/20 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-none">
                 <p className="text-xs font-black uppercase tracking-widest text-blue-700/80 dark:text-blue-400 mb-3">
-                  {(keyModalState.student?.office_clearances?.[currentUser?.office] || 'Pending') === 'Pending' ? 'Approve Clearance For' : 'Remove Clearance For'}
+                  {keyModalState.action === 'Pending' ? 'Remove Clearance For' : 'Approve Clearance For'}
                 </p>
                 <div className="flex items-center gap-3">
                   <div className="w-11 h-11 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 flex items-center justify-center font-black text-sm shrink-0 border border-blue-200/80 dark:border-blue-700/50 shadow-sm">

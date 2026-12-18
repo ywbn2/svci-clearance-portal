@@ -13,8 +13,10 @@
 -- Enable the pgcrypto extension if not already enabled
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
--- Drop existing functions to avoid parameter list or return type mismatch errors (including all overloads)
+-- Drop existing functions to avoid parameter list or return type mismatch errors (including all legacy overloads)
+DROP FUNCTION IF EXISTS public.verify_and_validate_single_requirement(text, text, text, text, text);
 DROP FUNCTION IF EXISTS public.verify_and_validate_single_requirement(text, text, text, text, text, text);
+DROP FUNCTION IF EXISTS public.verify_and_validate_bulk_requirements(text, text, text[], text, text);
 DROP FUNCTION IF EXISTS public.verify_and_validate_bulk_requirements(text, text, text[], text, text, text);
 DROP FUNCTION IF EXISTS public.verify_and_sign_clearance(text, text, text, text, text);
 DROP FUNCTION IF EXISTS public.verify_and_sign_clearance(text, text, text, text, text, text);
@@ -34,40 +36,56 @@ DECLARE
   v_is_valid_validator BOOLEAN;
   v_canonical_office TEXT;
   v_correct_key TEXT;
+  v_val_dept_code TEXT;
+  v_student_dept TEXT;
 BEGIN
-  -- Verify validator by id + email only
+  -- Verify active validator by id + email
   SELECT EXISTS (
     SELECT 1 FROM validators
     WHERE id = p_validator_id
       AND email = p_validator_email
+      AND COALESCE(active, true) = true
   ) INTO v_is_valid_validator;
 
   IF NOT v_is_valid_validator THEN
     RETURN json_build_object(
       'success', false,
-      'message', 'Unauthorized: Invalid validator credentials.'
+      'message', 'Unauthorized: Invalid or deactivated validator credentials.'
     );
   END IF;
 
-  -- Get the canonical office name and the true secret key from DB
-  SELECT office, secret_key INTO v_canonical_office, v_correct_key
+  -- Get the canonical office name, dept_code, and true secret key from DB
+  SELECT office, secret_key, dept_code INTO v_canonical_office, v_correct_key, v_val_dept_code
   FROM validators
   WHERE id = p_validator_id;
 
-  -- Verify the secret key strictly using bcrypt crypt() with $2b$ to $2a$ fallback normalization
-  IF p_entered_key IS NULL OR crypt(p_entered_key, REPLACE(v_correct_key, '$2b$', '$2a$')) <> REPLACE(v_correct_key, '$2b$', '$2a$') THEN
+  -- Verify the secret key strictly using bcrypt crypt() with NULL-safe comparison
+  IF p_entered_key IS NULL
+     OR v_correct_key IS NULL
+     OR v_correct_key = ''
+     OR crypt(p_entered_key, REPLACE(v_correct_key, '$2b$', '$2a$')) IS DISTINCT FROM REPLACE(v_correct_key, '$2b$', '$2a$') THEN
     RETURN json_build_object(
       'success', false,
       'message', 'Unauthorized: Invalid secret key. You cannot approve this requirement.'
     );
   END IF;
 
-  -- Verify student exists
-  IF NOT EXISTS (SELECT 1 FROM students WHERE id = p_student_id) THEN
+  -- Verify student exists and check department scope if validator is department-scoped
+  SELECT dept INTO v_student_dept FROM students WHERE id = p_student_id;
+  IF NOT FOUND THEN
     RETURN json_build_object(
       'success', false,
       'message', 'Student not found.'
     );
+  END IF;
+
+  IF v_val_dept_code IS NOT NULL AND TRIM(v_val_dept_code) <> '' THEN
+    IF UPPER(TRIM(COALESCE(v_student_dept, ''))) <> UPPER(TRIM(v_val_dept_code)) THEN
+      RETURN json_build_object(
+        'success', false,
+        'message', 'Unauthorized: Student belongs to a different department.'
+      );
+    END IF;
   END IF;
 
   -- Validate action value
@@ -121,29 +139,35 @@ DECLARE
   v_updated_count INTEGER := 0;
   v_canonical_office TEXT;
   v_correct_key TEXT;
+  v_val_dept_code TEXT;
+  v_student_dept TEXT;
   v_student_id TEXT;
 BEGIN
-  -- Verify validator by id + email only
+  -- Verify active validator by id + email
   SELECT EXISTS (
     SELECT 1 FROM validators
     WHERE id = p_validator_id
       AND email = p_validator_email
+      AND COALESCE(active, true) = true
   ) INTO v_is_valid_validator;
 
   IF NOT v_is_valid_validator THEN
     RETURN json_build_object(
       'success', false,
-      'message', 'Unauthorized: Invalid validator credentials.'
+      'message', 'Unauthorized: Invalid or deactivated validator credentials.'
     );
   END IF;
 
-  -- Get canonical office and true secret key from DB
-  SELECT office, secret_key INTO v_canonical_office, v_correct_key
+  -- Get canonical office, dept_code, and true secret key from DB
+  SELECT office, secret_key, dept_code INTO v_canonical_office, v_correct_key, v_val_dept_code
   FROM validators
   WHERE id = p_validator_id;
 
-  -- Verify the secret key strictly using bcrypt crypt() with $2b$ to $2a$ fallback normalization
-  IF p_entered_key IS NULL OR crypt(p_entered_key, REPLACE(v_correct_key, '$2b$', '$2a$')) <> REPLACE(v_correct_key, '$2b$', '$2a$') THEN
+  -- Verify the secret key strictly using bcrypt crypt() with NULL-safe comparison
+  IF p_entered_key IS NULL
+     OR v_correct_key IS NULL
+     OR v_correct_key = ''
+     OR crypt(p_entered_key, REPLACE(v_correct_key, '$2b$', '$2a$')) IS DISTINCT FROM REPLACE(v_correct_key, '$2b$', '$2a$') THEN
     RETURN json_build_object(
       'success', false,
       'message', 'Unauthorized: Invalid secret key. You cannot approve these requirements.'
@@ -158,10 +182,16 @@ BEGIN
     );
   END IF;
 
-  -- Bulk update loop
+  -- Bulk update loop (enforcing department scope when validator is dept-scoped)
   FOREACH v_student_id IN ARRAY p_student_ids
   LOOP
-    IF EXISTS (SELECT 1 FROM students WHERE id = v_student_id) THEN
+    SELECT dept INTO v_student_dept FROM students WHERE id = v_student_id;
+    IF FOUND THEN
+      IF v_val_dept_code IS NOT NULL AND TRIM(v_val_dept_code) <> ''
+         AND UPPER(TRIM(COALESCE(v_student_dept, ''))) <> UPPER(TRIM(v_val_dept_code)) THEN
+        CONTINUE;
+      END IF;
+
       UPDATE students
       SET requirement_approvals = jsonb_set(
         COALESCE(requirement_approvals, '{}'::jsonb),
@@ -212,7 +242,24 @@ DECLARE
     v_correct_key text;
     v_dept_code text;
     v_target_key text;
+    v_signing_enabled boolean;
+    v_office_deps jsonb;
+    v_dep text;
+    v_student_dept text;
+    v_student_clearances jsonb;
+    v_dep_cleared boolean;
 BEGIN
+    -- Enforce global signing window
+    SELECT signing_enabled, office_dependencies INTO v_signing_enabled, v_office_deps
+    FROM app_settings WHERE id = 1;
+
+    IF COALESCE(v_signing_enabled, false) = false THEN
+        RETURN json_build_object(
+            'success', false,
+            'message', 'Clearance signing is currently disabled by the administrator.'
+        );
+    END IF;
+
     -- Fetch the signatory profile
     SELECT id::text, office, secret_key, dept_code INTO v_signatory_id, v_canonical_office, v_correct_key, v_dept_code
     FROM signatories
@@ -225,20 +272,37 @@ BEGIN
         );
     END IF;
 
-    -- Verify the secret key strictly using bcrypt crypt() with $2b$ to $2a$ fallback normalization
-    IF p_entered_key IS NULL OR crypt(p_entered_key, REPLACE(v_correct_key, '$2b$', '$2a$')) <> REPLACE(v_correct_key, '$2b$', '$2a$') THEN
+    -- Verify the secret key strictly using bcrypt crypt() with NULL-safe comparison
+    IF p_entered_key IS NULL
+       OR v_correct_key IS NULL
+       OR v_correct_key = ''
+       OR crypt(p_entered_key, REPLACE(v_correct_key, '$2b$', '$2a$')) IS DISTINCT FROM REPLACE(v_correct_key, '$2b$', '$2a$') THEN
         RETURN json_build_object(
             'success', false,
             'message', 'Invalid Secret Key'
         );
     END IF;
 
-    -- Verify student exists
-    IF NOT EXISTS (SELECT 1 FROM students WHERE id = p_student_id) THEN
+    -- Verify student exists and fetch dept + clearances
+    SELECT dept, COALESCE(office_clearances, '{}'::jsonb)
+    INTO v_student_dept, v_student_clearances
+    FROM students WHERE id = p_student_id;
+
+    IF NOT FOUND THEN
         RETURN json_build_object(
             'success', false,
             'message', 'Student not found.'
         );
+    END IF;
+
+    -- Enforce department scope for department-scoped signatories
+    IF v_dept_code IS NOT NULL AND TRIM(v_dept_code) <> '' THEN
+        IF UPPER(TRIM(COALESCE(v_student_dept, ''))) <> UPPER(TRIM(v_dept_code)) THEN
+            RETURN json_build_object(
+                'success', false,
+                'message', 'Unauthorized: Student belongs to a different department.'
+            );
+        END IF;
     END IF;
 
     -- Validate action
@@ -247,6 +311,23 @@ BEGIN
             'success', false,
             'message', 'Invalid action. Must be Cleared, Pending, or Rejected.'
         );
+    END IF;
+
+    -- Enforce office dependencies when approving clearance
+    IF p_action = 'Cleared' AND v_office_deps ? v_canonical_office THEN
+        FOR v_dep IN SELECT jsonb_array_elements_text(v_office_deps -> v_canonical_office)
+        LOOP
+            v_dep_cleared := (
+                (v_student_dept IS NOT NULL AND TRIM(v_student_dept) <> '' AND v_student_clearances ->> (TRIM(v_student_dept) || ' ' || v_dep) = 'Cleared')
+                OR (NOT (v_student_clearances ? (TRIM(COALESCE(v_student_dept, '')) || ' ' || v_dep)) AND v_student_clearances ->> v_dep = 'Cleared')
+            );
+            IF NOT COALESCE(v_dep_cleared, false) THEN
+                RETURN json_build_object(
+                    'success', false,
+                    'message', 'Prerequisite office not cleared yet: ' || v_dep
+                );
+            END IF;
+        END LOOP;
     END IF;
 
     -- Determine the correct JSONB key
@@ -305,7 +386,25 @@ DECLARE
     v_target_key text;
     v_student_id text;
     v_updated_count int := 0;
+    v_signing_enabled boolean;
+    v_office_deps jsonb;
+    v_dep text;
+    v_student_dept text;
+    v_student_clearances jsonb;
+    v_dep_cleared boolean;
+    v_locked boolean;
 BEGIN
+    -- Enforce global signing window
+    SELECT signing_enabled, office_dependencies INTO v_signing_enabled, v_office_deps
+    FROM app_settings WHERE id = 1;
+
+    IF COALESCE(v_signing_enabled, false) = false THEN
+        RETURN json_build_object(
+            'success', false,
+            'message', 'Clearance signing is currently disabled by the administrator.'
+        );
+    END IF;
+
     -- Fetch the signatory profile
     SELECT id::text, office, secret_key, dept_code INTO v_signatory_id, v_canonical_office, v_correct_key, v_dept_code
     FROM signatories
@@ -318,8 +417,11 @@ BEGIN
         );
     END IF;
 
-    -- Verify the secret key strictly using bcrypt crypt() with $2b$ to $2a$ fallback normalization
-    IF p_entered_key IS NULL OR crypt(p_entered_key, REPLACE(v_correct_key, '$2b$', '$2a$')) <> REPLACE(v_correct_key, '$2b$', '$2a$') THEN
+    -- Verify the secret key strictly using bcrypt crypt() with NULL-safe comparison
+    IF p_entered_key IS NULL
+       OR v_correct_key IS NULL
+       OR v_correct_key = ''
+       OR crypt(p_entered_key, REPLACE(v_correct_key, '$2b$', '$2a$')) IS DISTINCT FROM REPLACE(v_correct_key, '$2b$', '$2a$') THEN
         RETURN json_build_object(
             'success', false,
             'message', 'Invalid Secret Key'
@@ -341,10 +443,38 @@ BEGIN
         v_target_key := v_canonical_office;
     END IF;
 
-    -- Bulk update loop with atomic JSONB updates
+    -- Bulk update loop with department scope & prerequisite dependency enforcement
     FOREACH v_student_id IN ARRAY p_student_ids
     LOOP
-        IF EXISTS (SELECT 1 FROM students WHERE id = v_student_id) THEN
+        SELECT dept, COALESCE(office_clearances, '{}'::jsonb)
+        INTO v_student_dept, v_student_clearances
+        FROM students WHERE id = v_student_id;
+
+        IF FOUND THEN
+            IF v_dept_code IS NOT NULL AND TRIM(v_dept_code) <> ''
+               AND UPPER(TRIM(COALESCE(v_student_dept, ''))) <> UPPER(TRIM(v_dept_code)) THEN
+                CONTINUE;
+            END IF;
+
+            v_locked := false;
+            IF p_action = 'Cleared' AND v_office_deps ? v_canonical_office THEN
+                FOR v_dep IN SELECT jsonb_array_elements_text(v_office_deps -> v_canonical_office)
+                LOOP
+                    v_dep_cleared := (
+                        (v_student_dept IS NOT NULL AND TRIM(v_student_dept) <> '' AND v_student_clearances ->> (TRIM(v_student_dept) || ' ' || v_dep) = 'Cleared')
+                        OR (NOT (v_student_clearances ? (TRIM(COALESCE(v_student_dept, '')) || ' ' || v_dep)) AND v_student_clearances ->> v_dep = 'Cleared')
+                    );
+                    IF NOT COALESCE(v_dep_cleared, false) THEN
+                        v_locked := true;
+                        EXIT;
+                    END IF;
+                END LOOP;
+            END IF;
+
+            IF v_locked THEN
+                CONTINUE;
+            END IF;
+
             UPDATE students
             SET office_clearances = jsonb_set(
                 COALESCE(office_clearances, '{}'::jsonb),

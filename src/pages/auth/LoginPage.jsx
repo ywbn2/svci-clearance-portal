@@ -39,7 +39,13 @@ const LoginPage = () => {
     // 2. Check Validators
     if (!user) {
       let { data: val } = await supabase.from('validators').select('*').eq('email', email).maybeSingle();
-      if (val && val.password && bcrypt.compareSync(password, val.password)) { user = val; roleType = 'Validator'; }
+      if (val && val.password && bcrypt.compareSync(password, val.password)) {
+        if (val.active === false) {
+          setIsLoading(false);
+          return setError('Your validator account has been deactivated. Please contact the administrator.');
+        }
+        user = val; roleType = 'Validator';
+      }
     }
 
     // 3. Check Signatories

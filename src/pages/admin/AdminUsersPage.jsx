@@ -24,69 +24,93 @@ const AdminPage = () => {
     setShowModal(true);
   };
 
+  const isSuperAdmin = currentUser?.role === 'Super Admin';
+  const superAdminCount = adminUsers.filter(u => u.role === 'Super Admin').length;
+
   const handleSave = async () => {
     const isEdit = !!editingId;
-    if (formData.name && formData.email && (isEdit || formData.password) && formData.role) {
-      if (editingId === currentUser?.id && currentUser?.role !== 'Super Admin' && formData.role === 'Super Admin') {
-        return showToast("Only a Super Admin can grant Super Admin privileges.", "error");
+    if (!formData.name?.trim() || !formData.email?.trim() || (!isEdit && !formData.password) || !formData.role) {
+      return showToast("Please fill out all required fields.", "error");
+    }
+
+    const targetAdmin = isEdit ? adminUsers.find(u => u.id === editingId) : null;
+    if (!isSuperAdmin && (formData.role === 'Super Admin' || targetAdmin?.role === 'Super Admin')) {
+      return showToast("Only a Super Admin can create or modify Super Admin accounts.", "error");
+    }
+    if (isEdit && targetAdmin?.role === 'Super Admin' && formData.role !== 'Super Admin' && superAdminCount <= 1) {
+      return showToast("Cannot demote the last remaining Super Admin.", "error");
+    }
+    if (formData.password && formData.password.length < 8) {
+      return showToast("Password must be at least 8 characters.", "error");
+    }
+
+    const emailToCheck = formData.email.trim().toLowerCase();
+    const isEmailTakenByAdmin = adminUsers.some(u => u.email.toLowerCase() === emailToCheck && u.id !== editingId);
+    const isEmailTakenBySig = signatories.some(s => s.email.toLowerCase() === emailToCheck);
+    const isEmailTakenByVal = validators.some(v => v.email.toLowerCase() === emailToCheck);
+    const isEmailTakenByStudent = students.some(s => s.id.toLowerCase() === emailToCheck || (s.email && s.email.toLowerCase() === emailToCheck));
+
+    if (isEmailTakenByAdmin || isEmailTakenBySig || isEmailTakenByVal || isEmailTakenByStudent) {
+      return showToast(`The email '${formData.email}' is already registered in the system!`, "error");
+    }
+
+    const rollback = [...adminUsers];
+    const rollbackCurrentUser = currentUser ? { ...currentUser } : null;
+
+    const payload = {
+      name: formData.name.trim(),
+      email: emailToCheck,
+      role: formData.role
+    };
+    if (formData.password) {
+      payload.password = bcrypt.hashSync(formData.password, 10);
+    }
+
+    if (editingId) {
+      const { error } = await supabase.from('admin_users').update(payload).eq('id', editingId);
+      if (error) {
+        setAdminUsers(rollback);
+        if (editingId === currentUser?.id && rollbackCurrentUser) setCurrentUser(rollbackCurrentUser);
+        return showToast(`Failed: ${error.message}`, "error");
       }
-      if (formData.password && formData.password.length < 8) {
-        return showToast("Password must be at least 8 characters.", "error");
-      }
-
-      const emailToCheck = formData.email.toLowerCase();
-      const isEmailTakenByAdmin = adminUsers.some(u => u.email.toLowerCase() === emailToCheck && u.id !== editingId);
-      const isEmailTakenBySig = signatories.some(s => s.email.toLowerCase() === emailToCheck);
-      const isEmailTakenByVal = validators.some(v => v.email.toLowerCase() === emailToCheck);
-      const isEmailTakenByStudent = students.some(s => s.id.toLowerCase() === emailToCheck || (s.email && s.email.toLowerCase() === emailToCheck));
-
-      if (isEmailTakenByAdmin || isEmailTakenBySig || isEmailTakenByVal || isEmailTakenByStudent) {
-        return showToast(`The email '${formData.email}' is already registered in the system!`, "error");
-      }
-
-      setShowModal(false);
-      const rollback = [...adminUsers];
-
-      const payload = {
-        name: formData.name,
-        email: formData.email,
-        role: formData.role
-      };
-      if (formData.password) {
-        payload.password = bcrypt.hashSync(formData.password, 10);
-      }
-
-      if (editingId) {
-        setAdminUsers(adminUsers.map(u => {
-          if (u.id === editingId) {
-            const next = { ...u, ...payload };
-            if (!payload.password) next.password = u.password;
-            return next;
-          }
-          return u;
-        }));
-        if (editingId === currentUser?.id) {
-          setCurrentUser(prev => {
-            const next = { ...prev, ...payload };
-            if (!payload.password) next.password = prev.password;
-            return next;
-          });
+      setAdminUsers(adminUsers.map(u => {
+        if (u.id === editingId) {
+          const next = { ...u, ...payload };
+          if (!payload.password) next.password = u.password;
+          return next;
         }
-        const { error } = await supabase.from('admin_users').update(payload).eq('id', editingId);
-        if (error) { setAdminUsers(rollback); return showToast(`Failed: ${error.message}`, "error"); }
-        showToast("Admin access settings updated.");
-      } else {
-        const newId = `ADM-${crypto.randomUUID().split('-')[0].toUpperCase()}`;
-        const newAdmin = { id: newId, ...payload };
-        setAdminUsers([...adminUsers, newAdmin]);
-        const { error } = await supabase.from('admin_users').insert([newAdmin]);
-        if (error) { setAdminUsers(rollback); return showToast(`Failed: ${error.message}`, "error"); }
-        showToast("New Administrator created successfully!");
+        return u;
+      }));
+      if (editingId === currentUser?.id) {
+        const { password: _omitPw, ...safeProfile } = payload;
+        setCurrentUser(prev => (prev ? { ...prev, ...safeProfile } : null));
       }
+      setShowModal(false);
+      showToast("Admin access settings updated.");
+    } else {
+      const newId = `ADM-${crypto.randomUUID().split('-')[0].toUpperCase()}`;
+      const newAdmin = { id: newId, ...payload };
+      const { error } = await supabase.from('admin_users').insert([newAdmin]);
+      if (error) {
+        setAdminUsers(rollback);
+        return showToast(`Failed: ${error.message}`, "error");
+      }
+      setAdminUsers([...adminUsers, newAdmin]);
+      setShowModal(false);
+      showToast("New Administrator created successfully!");
     }
   };
 
   const handleDelete = async (id) => {
+    const target = adminUsers.find(u => u.id === id);
+    if (!target) return;
+    if (target.id === currentUser?.id) {
+      return showToast("You cannot delete your own active account.", "error");
+    }
+    if (target.role === 'Super Admin') {
+      if (!isSuperAdmin) return showToast("Only a Super Admin can delete a Super Admin account.", "error");
+      if (superAdminCount <= 1) return showToast("Cannot delete the last remaining Super Admin.", "error");
+    }
     if (await showConfirm("Are you sure you want to delete this admin account?")) {
       const rollback = [...adminUsers];
       setAdminUsers(adminUsers.filter(u => u.id !== id));
@@ -111,7 +135,9 @@ const AdminPage = () => {
           <p className="text-slate-500 dark:text-slate-400">Manage super-users and system access levels</p>
         </div>
         <div className="flex gap-3">
-          <button onClick={() => handleOpenModal(null, 'Super Admin')} className="bg-purple-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-purple-700 transition shadow-md">+ Add Super Admin</button>
+          {isSuperAdmin && (
+            <button onClick={() => handleOpenModal(null, 'Super Admin')} className="bg-purple-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-purple-700 transition shadow-md">+ Add Super Admin</button>
+          )}
           <button onClick={() => handleOpenModal()} className="bg-[#092B9C] text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-md">+ Add Admin</button>
         </div>
       </div>
@@ -128,8 +154,11 @@ const AdminPage = () => {
               </tr>
             </thead>
             <tbody className="text-slate-700 dark:text-slate-300">
-              {adminList.map((user, idx) => {
-                const isPrimary = idx === 0 && user.role === 'Super Admin';
+              {adminList.map((user) => {
+                const isLastSuperAdmin = user.role === 'Super Admin' && superAdminCount <= 1;
+                const isSelf = user.id === currentUser?.id;
+                const canModifyRow = isSuperAdmin || user.role !== 'Super Admin';
+                const canDeleteRow = canModifyRow && !isLastSuperAdmin && !isSelf;
                 return (
                   <tr key={user.id} className="border-b dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
                     <td className="p-4 font-bold text-slate-900 dark:text-white">{user.name}</td>
@@ -138,11 +167,15 @@ const AdminPage = () => {
                       <span className={`py-1 px-2 rounded-md text-xs font-bold ${getRoleBadge(user.role)}`}>{user.role}</span>
                     </td>
                     <td className="p-4 text-center space-x-3">
-                      <button onClick={() => handleOpenModal(user)} className="text-[#092B9C] dark:text-blue-400 font-bold hover:underline">Edit</button>
-                      {!isPrimary ? (
+                      {canModifyRow ? (
+                        <button onClick={() => handleOpenModal(user)} className="text-[#092B9C] dark:text-blue-400 font-bold hover:underline">Edit</button>
+                      ) : (
+                        <span className="text-slate-400 text-xs font-bold cursor-not-allowed uppercase" title="Only Super Admins can edit Super Admin accounts">Protected</span>
+                      )}
+                      {canDeleteRow ? (
                         <button onClick={() => handleDelete(user.id)} className="text-rose-500 font-bold hover:underline">Delete</button>
                       ) : (
-                        <span className="text-slate-400 text-xs font-bold cursor-not-allowed uppercase" title="Primary account cannot be deleted">Protected</span>
+                        <span className="text-slate-400 text-xs font-bold cursor-not-allowed uppercase" title={isLastSuperAdmin ? "Last Super Admin cannot be deleted" : "Account cannot be deleted"}>Protected</span>
                       )}
                     </td>
                   </tr>
@@ -173,15 +206,15 @@ const AdminPage = () => {
                   <label className="text-xs font-bold text-slate-500 uppercase ml-1">Account Role</label>
                   <select
                     value={formData.role}
-                    disabled={adminUsers[0]?.id === editingId && adminUsers[0]?.role === 'Super Admin'}
+                    disabled={!isSuperAdmin || (superAdminCount <= 1 && adminUsers.find(u => u.id === editingId)?.role === 'Super Admin')}
                     onChange={e => setFormData({ ...formData, role: e.target.value })}
-                    className={`w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C] ${(adminUsers[0]?.id === editingId && adminUsers[0]?.role === 'Super Admin') ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    className={`w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C] ${(!isSuperAdmin || (superAdminCount <= 1 && adminUsers.find(u => u.id === editingId)?.role === 'Super Admin')) ? 'opacity-50 cursor-not-allowed' : ''}`}
                   >
                     <option value="Admin">Admin</option>
-                    <option value="Super Admin">Super Admin</option>
+                    {isSuperAdmin && <option value="Super Admin">Super Admin</option>}
                   </select>
-                  {adminUsers[0]?.id === editingId && adminUsers[0]?.role === 'Super Admin' && (
-                    <p className="text-[10px] text-amber-600 font-bold ml-1 uppercase">Primary Superadmin role is protected</p>
+                  {superAdminCount <= 1 && adminUsers.find(u => u.id === editingId)?.role === 'Super Admin' && (
+                    <p className="text-[10px] text-amber-600 font-bold ml-1 uppercase">Last remaining Super Admin role is protected</p>
                   )}
                 </div>
               </div>

@@ -1,17 +1,32 @@
+const parseLocalDate = (dateStr) => {
+  if (!dateStr) return null;
+  if (typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())) {
+    const [y, m, d] = dateStr.trim().split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+  const parsed = new Date(dateStr);
+  if (isNaN(parsed.getTime())) return null;
+  parsed.setHours(0, 0, 0, 0);
+  return parsed;
+};
+
 export const YEAR_DAYS = { '1st Year': 880, '2nd Year': 660, '3rd Year': 440, '4th Year': 220, '5th Year': 220 };
 export const computeExpirationDate = (signupDate, yearLevel) => {
   const days = YEAR_DAYS[yearLevel] || 880;
-  const d = new Date(signupDate);
+  const d = parseLocalDate(signupDate) || new Date();
   d.setDate(d.getDate() + days);
-  return d.toISOString().split('T')[0]; // YYYY-MM-DD
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 };
 export const getAccountStatus = (student) => {
   if (student.account_status && student.account_status !== 'Active') return student.account_status;
   if (!student.expiration_date) return 'Active';
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const exp = new Date(student.expiration_date);
-  if (isNaN(exp.getTime())) return 'Active';
+  const exp = parseLocalDate(student.expiration_date);
+  if (!exp) return 'Active';
   if (exp < today) return 'Expired';
   return 'Active';
 };
@@ -19,16 +34,47 @@ export const getRemainingDays = (expDate) => {
   if (!expDate) return null;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const exp = new Date(expDate);
-  if (isNaN(exp.getTime())) return null;
-  return Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
+  const exp = parseLocalDate(expDate);
+  if (!exp) return null;
+  return Math.round((exp - today) / (1000 * 60 * 60 * 24));
 };
 // ────────────────────────────────────────────────────────────────
+const cleanDeptValue = (val) => {
+  const s = (val || '').trim();
+  return s.toLowerCase() === 'undefined' ? '' : s;
+};
+
 /** Department code for filters/display — matches admin StudentsPage logic. */
 export const resolveStudentDeptCode = (student, departments = []) => {
+  if (!student) return '';
   const fromCourse = departments.find(dep => (dep.assignedCourses || []).includes(student.course));
   if (fromCourse?.code) return fromCourse.code;
-  return (student.dept || student.department || '').trim();
+  const raw = cleanDeptValue(student.dept) || cleanDeptValue(student.department);
+  if (!raw) return '';
+  const matched = departments.find(
+    d => (d.code || '').trim().toLowerCase() === raw.toLowerCase() || (d.name || '').trim().toLowerCase() === raw.toLowerCase()
+  );
+  return matched ? matched.code : raw;
+};
+
+/** Resolve whether an office is cleared for a student, preferring the exact dept-scoped key. */
+export const getOfficeClearanceStatus = (clearances, office, deptCode = '') => {
+  const safe = clearances || {};
+  const cleanCode = cleanDeptValue(deptCode);
+  if (cleanCode) {
+    const scopedKey = `${cleanCode} ${office}`;
+    if (Object.prototype.hasOwnProperty.call(safe, scopedKey)) {
+      return safe[scopedKey] || 'Pending';
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(safe, office)) {
+    return safe[office] || 'Pending';
+  }
+  return 'Pending';
+};
+
+export const isOfficeClearedForStudent = (clearances, office, deptCode = '') => {
+  return getOfficeClearanceStatus(clearances, office, deptCode) === 'Cleared';
 };
 
 /** Toggle department filter and sync linked course chips (admin StudentsPage behavior). */

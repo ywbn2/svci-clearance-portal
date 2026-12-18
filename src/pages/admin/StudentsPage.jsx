@@ -6,7 +6,7 @@ import * as XLSX from 'xlsx';
 import { Card } from '../../components/Navigation';
 import { Modal, ModalPortal } from '../../components/Navigation';
 import { TablePagination } from '../../components/TablePagination';
-import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays, resolveStudentDeptCode, getDeptFilterToggleNext } from '../../utils/helpers';
+import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays, resolveStudentDeptCode, getDeptFilterToggleNext, isOfficeClearedForStudent } from '../../utils/helpers';
 import { buildTestStudents, isTestStudentId, paginateList, TEST_STUDENT_COUNT, TEST_STUDENT_PASSWORD } from '../../utils/seedTestStudents';
 import bcrypt from 'bcryptjs';
 
@@ -98,15 +98,16 @@ const isStudentOfficeCleared = (student, office) => {
 };
 
 const EditClearanceModal = ({ student, offices, onClose, onConfirm }) => {
-  const { signatories } = useContext(AppContext);
+  const { signatories, departments } = useContext(AppContext);
 
   const getClearanceKey = (o) => {
-    // 1. Check if there's already a key ending in " " + o in student.office_clearances
-    const existingKey = Object.keys(student.office_clearances || {}).find(k => k.endsWith(` ${o}`));
-    if (existingKey) return existingKey;
+    const sDept = resolveStudentDeptCode(student, departments).toUpperCase();
+    // 1. Prefer exact dept-scoped key if student has a department code and the key exists
+    if (sDept && Object.prototype.hasOwnProperty.call(student.office_clearances || {}, `${sDept} ${o}`)) {
+      return `${sDept} ${o}`;
+    }
 
     // 2. Otherwise, check if this office is department-scoped for this student
-    const sDept = (student.department || student.dept || '').trim().toUpperCase();
     const isDeptScoped = (signatories || []).some(sig => 
       ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(sig.role) &&
       sig.office === o &&
@@ -247,15 +248,33 @@ const StudentsPage = () => {
   const [isSeeding, setIsSeeding] = useState(false);
   const itemsPerPage = 15;
 
+  const getEffectiveOfficesForStudent = (student) => {
+    const sCode = resolveStudentDeptCode(student, departments).toLowerCase();
+    const deptOff = (signatories || [])
+      .filter(sig => ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(sig.role) && (sig.dept_code || '').trim().toLowerCase() === sCode)
+      .map(sig => sig.office)
+      .filter(Boolean);
+    return [...new Set([...(offices || []), ...deptOff])];
+  };
+
+  const getDerivedClearanceStatus = (student) => {
+    const resolvedDept = resolveStudentDeptCode(student, departments);
+    const allOff = getEffectiveOfficesForStudent(student);
+    if (allOff.length === 0) return 'Pending';
+    const allCleared = allOff.every(o => isOfficeClearedForStudent(student.office_clearances, o, resolvedDept));
+    return allCleared ? 'Cleared' : 'Pending';
+  };
+
   const filteredStudents = useMemo(() => students.filter(s => {
     const matchSearch = (s.name?.toLowerCase() || '').includes(search.toLowerCase()) || (s.id?.toLowerCase() || '').includes(search.toLowerCase());
-    const matchStatus = activeStatusFilters.length === 0 || activeStatusFilters.includes(s.status);
+    const derivedStatus = getDerivedClearanceStatus(s);
+    const matchStatus = activeStatusFilters.length === 0 || activeStatusFilters.includes(derivedStatus);
     const matchCourse = activeCourseFilters.length === 0 || activeCourseFilters.includes(s.course);
     const matchYear = activeYearFilters.length === 0 || activeYearFilters.includes(s.yearLevel);
     const resolvedDept = resolveStudentDeptCode(s, departments);
     const matchDept = activeDeptFilters.length === 0 || activeDeptFilters.includes(resolvedDept);
     return matchSearch && matchStatus && matchCourse && matchYear && matchDept;
-  }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || '')), [students, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, departments]);
+  }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || '')), [students, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, departments, offices, signatories]);
 
   const pagination = useMemo(
     () => paginateList(filteredStudents, currentPage, itemsPerPage),
@@ -278,17 +297,18 @@ const StudentsPage = () => {
       ];
 
       const rows = filteredStudents.map(s => {
+        const resolvedDept = resolveStudentDeptCode(s, departments);
         const row = [
           s.id || '—',
           s.name || `${s.firstname || ''} ${s.lastname || ''}`.trim() || '—',
           s.course || '—',
-          s.department || '—',
+          resolvedDept || '—',
           s.yearLevel || '—',
-          s.account_status || 'Active',
+          getAccountStatus(s),
           s.expiration_date || '—'
         ];
         offices.forEach(o => { 
-          row.push(isStudentOfficeCleared(s, o) ? 'Signed' : 'Unsigned'); 
+          row.push(isOfficeClearedForStudent(s.office_clearances, o, resolvedDept) ? 'Signed' : 'Unsigned'); 
         });
         return row;
       });
@@ -423,7 +443,18 @@ const StudentsPage = () => {
   };
 
   const handleSave = async () => {
-    if (!editingId && !formData.id) return showToast("Student ID is required!", "error");
+    const trimmedId = (formData.id || '').trim();
+    const trimmedEmail = (formData.email || '').trim().toLowerCase();
+    if (!editingId && !trimmedId) return showToast("Student ID is required!", "error");
+    if (!formData.firstname?.trim() || !formData.lastname?.trim()) return showToast("First and last name are required!", "error");
+    if (!formData.course) return showToast("Course is required!", "error");
+
+    if (!editingId && students.some(s => (s.id || '').toLowerCase() === trimmedId.toLowerCase())) {
+      return showToast(`Student ID '${trimmedId}' is already registered!`, "error");
+    }
+    if (trimmedEmail && students.some(s => (s.email || '').toLowerCase() === trimmedEmail && s.id !== editingId)) {
+      return showToast(`Email '${trimmedEmail}' is already registered!`, "error");
+    }
     
     const assignedDept = getDepartmentForCourse(formData.course);
     const fullName = `${formData.firstname} ${formData.middlename || ''} ${formData.lastname}`.replace(/\s+/g, ' ').trim();
@@ -431,14 +462,14 @@ const StudentsPage = () => {
     const saveData = {
       name: fullName,
       firstname: formData.firstname.trim(),
-      middlename: formData.middlename.trim() || null,
+      middlename: (formData.middlename || '').trim() || null,
       lastname: formData.lastname.trim(),
       dob: formData.dob || null,
       gender: formData.gender || null,
       yearLevel: formData.yearLevel || null,
       course: formData.course,
       dept: assignedDept,
-      email: formData.email
+      email: trimmedEmail || null
     };
 
     if (editingId) {
@@ -475,7 +506,16 @@ const StudentsPage = () => {
 
       const initialClearances = {};
       (offices || []).forEach(o => { initialClearances[o] = 'Pending'; });
-      const insertData = { id: formData.id, ...finalSaveData, office_clearances: initialClearances };
+      const todayStr = new Date().toISOString().split('T')[0];
+      const insertData = {
+        id: trimmedId,
+        ...finalSaveData,
+        signup_date: todayStr,
+        expiration_date: computeExpirationDate(todayStr, formData.yearLevel),
+        account_status: 'Active',
+        status: 'PENDING',
+        office_clearances: initialClearances
+      };
       const rollback = [...students];
       setStudents([...students, insertData]);
       
@@ -573,33 +613,42 @@ const StudentsPage = () => {
     showToast(`Clearance updated for ${student.name}!`);
     logAction(currentUser, 'Edited Clearance', `Superadmin manually updated clearance map for ${student.name}`);
   };
+  const needsDeptRepair = (s) => {
+    const rawDept = (s.dept || '').trim();
+    if (!rawDept || rawDept === 'Unassigned' || rawDept.toLowerCase() === 'undefined') {
+      return Boolean(getDepartmentForCourse(s.course) && getDepartmentForCourse(s.course) !== 'Unassigned');
+    }
+    const isKnownCode = departments.some(d => (d.code || '').trim().toLowerCase() === rawDept.toLowerCase());
+    return !isKnownCode && departments.some(d => (d.name || '').trim().toLowerCase() === rawDept.toLowerCase());
+  };
+
   const handleRepairDepartments = async () => {
-    const toRepair = students.filter(s => {
-      const dCode = (s.department || "").trim();
-      const dName = (s.dept || "").trim();
-      return (!dCode || dCode === 'Unassigned') && dName !== '';
-    });
+    const toRepair = students.filter(needsDeptRepair);
 
     if (toRepair.length === 0) return showToast("No students require department repair.", "success");
 
-    if (!await showConfirm(`This will repair ${toRepair.length} student records by mapping their department name to the official code. Proceed?`, "Bulk Data Repair", false)) return;
+    if (!await showConfirm(`This will repair ${toRepair.length} student records by mapping their department to the official code. Proceed?`, "Bulk Data Repair", false)) return;
 
     let successCount = 0;
+    const repairedMap = new Map();
     const nameToCode = {};
     departments.forEach(d => { 
       if (d.name) nameToCode[d.name.trim().toLowerCase()] = d.code; 
     });
 
     for (const s of toRepair) {
-      const code = nameToCode[(s.dept || "").trim().toLowerCase()];
-      if (code) {
+      const code = nameToCode[(s.dept || '').trim().toLowerCase()] || getDepartmentForCourse(s.course);
+      if (code && code !== 'Unassigned') {
         const { error } = await supabase.from('students').update({ dept: code }).eq('id', s.id);
-        if (!error) successCount++;
-      } else if (Object.values(nameToCode).includes((s.dept || "").trim().toUpperCase())) {
-        const manualCode = (s.dept || "").trim().toUpperCase();
-        const { error } = await supabase.from('students').update({ dept: manualCode }).eq('id', s.id);
-        if (!error) successCount++;
+        if (!error) {
+          successCount++;
+          repairedMap.set(s.id, code);
+        }
       }
+    }
+
+    if (repairedMap.size > 0) {
+      setStudents(prev => prev.map(s => (repairedMap.has(s.id) ? { ...s, dept: repairedMap.get(s.id) } : s)));
     }
 
     showToast(`Successfully repaired ${successCount} out of ${toRepair.length} student records.`, "success");
@@ -611,7 +660,7 @@ const StudentsPage = () => {
       <div className="flex justify-between items-center mb-6 flex-wrap gap-3">
         <h2 className="text-2xl font-black text-slate-800 dark:text-white">Student Masterlist</h2>
         <div className="flex items-center gap-2 flex-wrap">
-          {students.some(s => (!s.department || s.department === 'Unassigned') && (s.dept || '').trim() !== '') && (
+          {students.some(needsDeptRepair) && (
             <button onClick={handleRepairDepartments} className="bg-amber-100 text-amber-700 px-4 py-2 rounded-lg font-bold hover:bg-amber-200 transition shadow-sm flex items-center gap-2 text-sm border border-amber-200">
               🛠 Repair Data
             </button>
@@ -715,12 +764,9 @@ const StudentsPage = () => {
                  <td className="p-4">
                    {(() => {
                      // Build per-student effective offices (global + dept-scoped)
-                      const sCode = (student.department || '').trim().toLowerCase();
-                      const deptOff = (signatories || [])
-                        .filter(sig => ['Dept. Dean','Dept. Treasurer','Dept. Governor','Dept. Adviser'].includes(sig.role) && (sig.dept_code||'').trim().toLowerCase() === sCode)
-                        .map(sig => sig.office).filter(Boolean);
-                      const allOff = [...new Set([...offices, ...deptOff])];
-                      const signedCount = allOff.filter(o => isStudentOfficeCleared(student, o)).length;
+                      const resolvedDept = resolveStudentDeptCode(student, departments);
+                      const allOff = getEffectiveOfficesForStudent(student);
+                      const signedCount = allOff.filter(o => isOfficeClearedForStudent(student.office_clearances, o, resolvedDept)).length;
                      const total = allOff.length;
                      const percentage = total === 0 ? 0 : Math.round((signedCount / total) * 100);
                      const colorClass = percentage === 100 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400' : percentage >= 50 ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-400' : 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-400';
@@ -796,12 +842,7 @@ const StudentsPage = () => {
       />
 
       {clearanceModal && (() => {
-        // Build effective offices for this student (global + dept-scoped) for Bug #17 fix
-        const sCode = (clearanceModal.department || '').trim().toLowerCase();
-        const deptOffices = (signatories || [])
-          .filter(sig => ['Dept. Dean','Dept. Treasurer','Dept. Governor','Dept. Adviser'].includes(sig.role) && (sig.dept_code||'').trim().toLowerCase() === sCode)
-          .map(sig => sig.office).filter(Boolean);
-        const effectiveOffices = [...new Set([...offices, ...deptOffices])];
+        const effectiveOffices = getEffectiveOfficesForStudent(clearanceModal);
         return <EditClearanceModal student={clearanceModal} offices={effectiveOffices} onClose={() => setClearanceModal(null)} onConfirm={handleConfirmClearance} />;
       })()}
 

@@ -54,9 +54,11 @@ export const Modal = ({ isOpen, title, text, confirmText, onConfirm, onCancel, i
 export const Sidebar = ({ isOpen, onClose }) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { darkMode, setDarkMode, currentUser, setCurrentUser } = useContext(AppContext);
+  const { darkMode, setDarkMode, currentUser, setCurrentUser, setUserPassword } = useContext(AppContext);
 
   const handleLogout = () => {
+    setUserPassword('');
+    sessionStorage.removeItem('portal_temp_pass');
     setCurrentUser(null);
     localStorage.removeItem('portal_session');
     navigate('/login');
@@ -115,28 +117,28 @@ export const Sidebar = ({ isOpen, onClose }) => {
 
       <div className="p-4 border-t border-white/10 dark:border-slate-800 space-y-3 bg-[#07227d] dark:bg-slate-900/50">
         <button onClick={() => setDarkMode(!darkMode)} className="w-full p-3 rounded-lg bg-black/20 hover:bg-black/40 dark:bg-white/10 dark:hover:bg-white/20 transition flex items-center justify-center gap-2 font-bold text-sm">
-          {darkMode ? <><SunIcon className="w-4 h-4"/> Light Mode</> : <><MoonIcon className="w-4 h-4"/> Dark Mode</>}
+          {darkMode ? <><SunIcon className="w-4 h-4" /> Light Mode</> : <><MoonIcon className="w-4 h-4" /> Dark Mode</>}
         </button>
         <div className="text-sm text-blue-200 text-center">
           {currentUser?.roleType === 'Student'
             ? 'Student Portal'
             : currentUser?.roleType === 'Signatory'
               ? <span className="leading-tight">
-                  <span className="font-black text-white">{currentUser?.role || 'Signatory'}</span>
-                  {currentUser?.office && currentUser?.office !== currentUser?.role && (
-                    <span className="block text-blue-300 text-xs">{currentUser.office}{currentUser.dept_code ? ` — ${currentUser.dept_code}` : ''}</span>
-                  )}
-                  {currentUser?.dept_code && currentUser?.office === currentUser?.role && (
-                    <span className="block text-blue-300 text-xs">{currentUser.dept_code} Dept.</span>
-                  )}
-                </span>
+                <span className="font-black text-white">{currentUser?.role || 'Signatory'}</span>
+                {currentUser?.office && currentUser?.office !== currentUser?.role && (
+                  <span className="block text-blue-300 text-xs">{currentUser.office}{currentUser.dept_code ? ` — ${currentUser.dept_code}` : ''}</span>
+                )}
+                {currentUser?.dept_code && currentUser?.office === currentUser?.role && (
+                  <span className="block text-blue-300 text-xs">{currentUser.dept_code} Dept.</span>
+                )}
+              </span>
               : currentUser?.roleType === 'Validator'
                 ? <span className="leading-tight">
-                    <span className="font-black text-white">Validator</span>
-                    {currentUser?.office && (
-                      <span className="block text-blue-300 text-xs">{currentUser.office}{currentUser.dept_code ? ` — ${currentUser.dept_code}` : ''}</span>
-                    )}
-                  </span>
+                  <span className="font-black text-white">Validator</span>
+                  {currentUser?.office && (
+                    <span className="block text-blue-300 text-xs">{currentUser.office}{currentUser.dept_code ? ` — ${currentUser.dept_code}` : ''}</span>
+                  )}
+                </span>
                 : 'Admin Portal'}
           <br />
           <span className="text-white font-bold tracking-wide text-xs break-all">{currentUser?.name || currentUser?.email || 'User'}</span>
@@ -206,12 +208,11 @@ export const Topbar = ({ onMenuToggle }) => {
         <div className="hidden md:flex items-center gap-3">
           <span className="font-bold text-slate-700 dark:text-slate-300">{currentUser?.name}</span>
           {currentUser?.roleType && (
-            <span className={`text-[10px] uppercase font-black tracking-wider px-2 py-1 rounded-md shadow-sm ${
-              currentUser.roleType === 'Admin' ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400 border border-rose-200 dark:border-rose-800/50' :
-              currentUser.roleType === 'Signatory' ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-400 border border-purple-200 dark:border-purple-800/50' :
-              currentUser.roleType === 'Validator' ? 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-400 border border-cyan-200 dark:border-cyan-800/50' :
-              'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/50'
-            }`}>
+            <span className={`text-[10px] uppercase font-black tracking-wider px-2 py-1 rounded-md shadow-sm ${currentUser.roleType === 'Admin' ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400 border border-rose-200 dark:border-rose-800/50' :
+                currentUser.roleType === 'Signatory' ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-400 border border-purple-200 dark:border-purple-800/50' :
+                  currentUser.roleType === 'Validator' ? 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-400 border border-cyan-200 dark:border-cyan-800/50' :
+                    'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/50'
+              }`}>
               {currentUser.roleType}
             </span>
           )}

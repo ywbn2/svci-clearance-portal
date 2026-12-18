@@ -121,18 +121,6 @@ const ValidatorsPage = () => {
           "error"
         );
       }
-      const signatoryHasDeptSlot = signatories.some(s =>
-        s.role === role &&
-        normDeptCode(s.dept_code) === normDeptCode(dept_code)
-      );
-      if (!isKeepingSameSlot && signatoryHasDeptSlot) {
-        return showToast(
-          role === 'Dept. Dean'
-            ? `The ${dept_code} department already has a Dean signatory assigned!`
-            : `There is already a ${role} signatory assigned to ${dept_code}!`,
-          "error"
-        );
-      }
     }
 
     const rollback = [...validators];
@@ -414,15 +402,9 @@ const ValidatorsPage = () => {
                           deptCode: d.code,
                           excludeId: editingId,
                         });
-                        const signatoryTaken = signatories.some(s =>
-                          s.role === formData.role &&
-                          normDeptCode(s.dept_code) === normDeptCode(d.code)
-                        );
                         const isCurrentDept = editingId && normDeptCode(formData.dept_code) === normDeptCode(d.code);
-                        const isTaken = (validatorTaken || signatoryTaken) && !isCurrentDept;
-                        let suffix = '';
-                        if (validatorTaken) suffix = ' — Validator already assigned';
-                        else if (signatoryTaken) suffix = ' — Signatory already assigned';
+                        const isTaken = validatorTaken && !isCurrentDept;
+                        const suffix = validatorTaken ? ' — Validator already assigned' : '';
                         return (
                           <option
                             key={d.id}

@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom';
 import { CheckCircleIcon, AlertTriangleIcon, FileCheckIcon, BuildingIcon, UsersIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
-import { getScopedOfficeName } from '../../utils/helpers';
+import { getScopedOfficeName, resolveStudentDeptCode, isOfficeClearedForStudent } from '../../utils/helpers';
 
 // Lock icon (inline SVG — no extra import needed)
 const LockIcon = ({ className }) => (
@@ -17,26 +17,19 @@ const StudentDashboardPage = () => {
   const student = students.find(s => s.id === currentUser?.id) || currentUser;
   const clearances = student?.office_clearances || {};
 
-  const checkCleared = (o) => {
-    if (clearances[o] === 'Cleared') return true;
-    return Object.keys(clearances).some(k => k.endsWith(` ${o}`) && clearances[k] === 'Cleared');
-  };
+  const studentShortCode = useMemo(
+    () => resolveStudentDeptCode(student, departments),
+    [student, departments]
+  );
+
+  const checkCleared = (o) => isOfficeClearedForStudent(clearances, o, studentShortCode);
 
   // Locked office detail modal
   const [lockedModal, setLockedModal] = useState(null); // { office: string, blockedBy: string[] }
 
   // Determine the student's dept identifiers for matching
-  const studentDeptCode = (student?.department || '').trim().toLowerCase();
+  const studentDeptCode = studentShortCode.trim().toLowerCase();
   const studentDeptNameRaw = (student?.dept || '').trim().toLowerCase();
-
-  const studentShortCode = useMemo(() => {
-    const sDept = (student?.department || student?.dept || '').trim().toLowerCase();
-    const found = departments.find(d =>
-      (d.code || '').toLowerCase() === sDept ||
-      (d.name || '').toLowerCase() === sDept
-    );
-    return found ? found.code : (student?.department || student?.dept);
-  }, [student, departments]);
 
   // Helper: does a given dept_code belong to this student's department?
   const isStudentDept = (deptCode) => {
@@ -96,7 +89,7 @@ const StudentDashboardPage = () => {
     const cleared = checkCleared(office);
 
     // ── Dependency lock check ──
-    const locked = !cleared && isOfficeLocked(office, clearances);
+    const locked = !cleared && isOfficeLocked(office, clearances, studentShortCode);
     const allDependencies = locked
       ? getOfficeDependencyList(office).map(dep => ({
           name: dep,

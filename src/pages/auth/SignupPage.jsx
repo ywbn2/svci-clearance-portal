@@ -154,7 +154,7 @@ const SignupPage = () => {
       yearLevel: formData.yearLevel,
       course: formData.course,
       dept: assignedDept,
-      email: formData.email,
+      email: emailToUse,
       password: bcrypt.hashSync(formData.password, 10),
       signup_date: signupDate,
       expiration_date: expirationDate,

@@ -31,6 +31,10 @@ AS $$
 DECLARE
     v_user_id text;
     v_correct_hash text;
+    v_sig_office text;
+    v_sig_dept_code text;
+    v_effective_office text;
+    v_effective_dept_code text;
     v_new_requirement record;
 BEGIN
     -- 1. Fetch user password hash and ID based on role
@@ -39,11 +43,15 @@ BEGIN
         FROM admin_users
         WHERE email = p_author_email
         LIMIT 1;
+        v_effective_office := p_office;
+        v_effective_dept_code := p_dept_code;
     ELSE
-        SELECT id::text, password INTO v_user_id, v_correct_hash
+        SELECT id::text, password, office, dept_code INTO v_user_id, v_correct_hash, v_sig_office, v_sig_dept_code
         FROM signatories
         WHERE email = p_author_email
         LIMIT 1;
+        v_effective_office := v_sig_office;
+        v_effective_dept_code := v_sig_dept_code;
     END IF;
 
     -- 2. Verify user exists
@@ -54,8 +62,11 @@ BEGIN
         );
     END IF;
 
-    -- 3. Verify password hash using crypt() with $2b$ to $2a$ normalization
-    IF p_password IS NULL OR crypt(p_password, REPLACE(v_correct_hash, '$2b$', '$2a$')) <> REPLACE(v_correct_hash, '$2b$', '$2a$') THEN
+    -- 3. Verify password hash using crypt() with NULL-safe comparison
+    IF p_password IS NULL
+       OR v_correct_hash IS NULL
+       OR v_correct_hash = ''
+       OR crypt(p_password, REPLACE(v_correct_hash, '$2b$', '$2a$')) IS DISTINCT FROM REPLACE(v_correct_hash, '$2b$', '$2a$') THEN
         RETURN json_build_object(
             'success', false,
             'message', 'Unauthorized: Invalid password.'
@@ -71,14 +82,14 @@ BEGIN
     END IF;
 
     -- 5. Validate office is provided
-    IF p_office IS NULL OR TRIM(p_office) = '' THEN
+    IF v_effective_office IS NULL OR TRIM(v_effective_office) = '' THEN
         RETURN json_build_object(
             'success', false,
             'message', 'Office is required.'
         );
     END IF;
 
-    -- 6. Insert new requirement
+    -- 6. Insert new requirement using canonical office/dept_code for signatories
     INSERT INTO requirements (
         author,
         office,
@@ -90,11 +101,11 @@ BEGIN
     )
     VALUES (
         p_author_email,
-        p_office,
+        v_effective_office,
         TRIM(p_description),
         SUBSTRING(TRIM(p_description), 1, 60),
         COALESCE(p_mandatory, false),
-        p_dept_code,
+        v_effective_dept_code,
         NOW()
     )
     RETURNING * INTO v_new_requirement;
@@ -106,7 +117,7 @@ BEGIN
         p_author_email,
         CASE WHEN p_is_admin THEN 'Admin' ELSE 'Signatory' END,
         'Posted New Requirement',
-        'Office: ' || p_office || ' | Title: ' || v_new_requirement.title || ' | Mandatory: ' || v_new_requirement.mandatory,
+        'Office: ' || v_effective_office || ' | Title: ' || v_new_requirement.title || ' | Mandatory: ' || v_new_requirement.mandatory,
         NOW()
     );
 
@@ -145,6 +156,8 @@ AS $$
 DECLARE
     v_user_id text;
     v_correct_hash text;
+    v_sig_office text;
+    v_effective_office text;
     v_existing_author text;
     v_updated_requirement record;
 BEGIN
@@ -154,11 +167,13 @@ BEGIN
         FROM admin_users
         WHERE email = p_author_email
         LIMIT 1;
+        v_effective_office := p_office;
     ELSE
-        SELECT id::text, password INTO v_user_id, v_correct_hash
+        SELECT id::text, password, office INTO v_user_id, v_correct_hash, v_sig_office
         FROM signatories
         WHERE email = p_author_email
         LIMIT 1;
+        v_effective_office := v_sig_office;
     END IF;
 
     -- 2. Verify user exists
@@ -169,8 +184,11 @@ BEGIN
         );
     END IF;
 
-    -- 3. Verify password hash using crypt() with $2b$ to $2a$ normalization
-    IF p_password IS NULL OR crypt(p_password, REPLACE(v_correct_hash, '$2b$', '$2a$')) <> REPLACE(v_correct_hash, '$2b$', '$2a$') THEN
+    -- 3. Verify password hash using crypt() with NULL-safe comparison
+    IF p_password IS NULL
+       OR v_correct_hash IS NULL
+       OR v_correct_hash = ''
+       OR crypt(p_password, REPLACE(v_correct_hash, '$2b$', '$2a$')) IS DISTINCT FROM REPLACE(v_correct_hash, '$2b$', '$2a$') THEN
         RETURN json_build_object(
             'success', false,
             'message', 'Unauthorized: Invalid password.'
@@ -205,10 +223,10 @@ BEGIN
         );
     END IF;
 
-    -- 7. Update requirement
+    -- 7. Update requirement (enforcing signatory's canonical office)
     UPDATE requirements
     SET
-        office = p_office,
+        office = v_effective_office,
         description = TRIM(p_description),
         title = SUBSTRING(TRIM(p_description), 1, 60),
         mandatory = COALESCE(p_mandatory, false)
@@ -222,7 +240,7 @@ BEGIN
         p_author_email,
         CASE WHEN p_is_admin THEN 'Admin' ELSE 'Signatory' END,
         'Edited Requirement',
-        'Office: ' || p_office || ' | Title: ' || v_updated_requirement.title || ' | Mandatory: ' || v_updated_requirement.mandatory,
+        'Office: ' || v_effective_office || ' | Title: ' || v_updated_requirement.title || ' | Mandatory: ' || v_updated_requirement.mandatory,
         NOW()
     );
 
@@ -282,8 +300,11 @@ BEGIN
         );
     END IF;
 
-    -- 3. Verify password hash using crypt() with $2b$ to $2a$ normalization
-    IF p_password IS NULL OR crypt(p_password, REPLACE(v_correct_hash, '$2b$', '$2a$')) <> REPLACE(v_correct_hash, '$2b$', '$2a$') THEN
+    -- 3. Verify password hash using crypt() with NULL-safe comparison
+    IF p_password IS NULL
+       OR v_correct_hash IS NULL
+       OR v_correct_hash = ''
+       OR crypt(p_password, REPLACE(v_correct_hash, '$2b$', '$2a$')) IS DISTINCT FROM REPLACE(v_correct_hash, '$2b$', '$2a$') THEN
         RETURN json_build_object(
             'success', false,
             'message', 'Unauthorized: Invalid password.'

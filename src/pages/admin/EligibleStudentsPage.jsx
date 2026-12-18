@@ -102,9 +102,10 @@ const EligibleStudentsPage = () => {
 
   const totalFiltered = filtered.length;
   const totalPages = Math.max(1, Math.ceil(totalFiltered / itemsPerPage));
-  const paginatedList = filtered.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
-  const startIndex = totalFiltered === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1;
-  const endIndex = Math.min(currentPage * itemsPerPage, totalFiltered);
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedList = filtered.slice((safePage - 1) * itemsPerPage, safePage * itemsPerPage);
+  const startIndex = totalFiltered === 0 ? 0 : (safePage - 1) * itemsPerPage + 1;
+  const endIndex = Math.min(safePage * itemsPerPage, totalFiltered);
 
   const totalAuthorized = Array.isArray(eligibleStudents) ? eligibleStudents.length : 0;
   const signedUpCount = Array.isArray(eligibleStudents)
@@ -138,7 +139,7 @@ const EligibleStudentsPage = () => {
         const sheet = workbook.Sheets[sheetName];
         const parsedData = XLSX.utils.sheet_to_json(sheet);
 
-        const validRows = [];
+        const dedupMap = new Map();
         parsedData.forEach(row => {
           if (!row || typeof row !== 'object') return;
           const keys = Object.keys(row);
@@ -150,10 +151,11 @@ const EligibleStudentsPage = () => {
             const first = String(row[getFirstKey]).trim();
             const last = String(row[getLastKey]).trim();
             if (id && first && last) {
-              validRows.push({ school_id: id, firstname: first, lastname: last });
+              dedupMap.set(id, { school_id: id, firstname: first, lastname: last });
             }
           }
         });
+        const validRows = Array.from(dedupMap.values());
 
         if (validRows.length === 0) {
           showToast("No valid rows found. Columns must include ID, First Name, and Last Name.", "error");
@@ -189,6 +191,11 @@ const EligibleStudentsPage = () => {
         if (fileInputRef.current) fileInputRef.current.value = '';
       }
     };
+    reader.onerror = () => {
+      setIsProcessing(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      showToast('Failed to read the selected file.', 'error');
+    };
     reader.readAsBinaryString(file);
   };
 
@@ -200,7 +207,14 @@ const EligibleStudentsPage = () => {
     }
 
     try {
-      if (editingId && editingId !== school_id) {
+      const trimmedId = school_id.trim();
+      const existingList = Array.isArray(eligibleStudents) ? eligibleStudents : [];
+      if (!editingId && existingList.some(e => (e.school_id || '').toLowerCase() === trimmedId.toLowerCase())) {
+        showToast(`School ID '${trimmedId}' is already in the registry.`, 'error');
+        return;
+      }
+
+      if (editingId && editingId !== trimmedId) {
         const { error: delErr } = await supabase.from('eligible_students').delete().eq('school_id', editingId);
         if (delErr) throw delErr;
         if (typeof setEligibleStudents === 'function') {
@@ -209,12 +223,12 @@ const EligibleStudentsPage = () => {
       }
 
       const newStudent = {
-        school_id: school_id.trim(),
+        school_id: trimmedId,
         firstname: firstname.trim(),
         lastname: lastname.trim(),
       };
 
-      const { error } = await supabase.from('eligible_students').upsert(newStudent);
+      const { error } = await supabase.from('eligible_students').upsert(newStudent, { onConflict: 'school_id' });
       if (error) throw error;
 
       if (typeof setEligibleStudents === 'function') {
@@ -291,24 +305,30 @@ const EligibleStudentsPage = () => {
 
     try {
       const idsToDelete = Array.from(selectedIds);
+      const deletedSet = new Set();
       let hasError = false;
       for (let i = 0; i < idsToDelete.length; i += 100) {
         const chunk = idsToDelete.slice(i, i + 100);
         const { error } = await supabase.from('eligible_students').delete().in('school_id', chunk);
         if (error) hasError = true;
+        else chunk.forEach(id => deletedSet.add(id));
       }
 
-      if (hasError) showToast('Completed with some errors.', 'error');
+      if (hasError) showToast(`Completed with some errors (${deletedSet.size}/${idsToDelete.length} removed).`, 'error');
       else {
-        showToast(`Removed ${idsToDelete.length} student(s).`);
+        showToast(`Removed ${deletedSet.size} student(s).`);
         if (typeof logAction === 'function' && currentUser) {
-          logAction(currentUser, 'Bulk Deleted Eligible Students', `Admin removed ${idsToDelete.length} students from the registry.`);
+          logAction(currentUser, 'Bulk Deleted Eligible Students', `Admin removed ${deletedSet.size} students from the registry.`);
         }
       }
-      if (typeof setEligibleStudents === 'function') {
-        setEligibleStudents(prev => Array.isArray(prev) ? prev.filter(e => !selectedIds.has(e.school_id)) : []);
+      if (deletedSet.size > 0 && typeof setEligibleStudents === 'function') {
+        setEligibleStudents(prev => Array.isArray(prev) ? prev.filter(e => !deletedSet.has(e.school_id)) : []);
       }
-      setSelectedIds(new Set());
+      setSelectedIds(prev => {
+        const next = new Set(prev);
+        deletedSet.forEach(id => next.delete(id));
+        return next;
+      });
     } catch (err) {
       showToast(formatDbError(err, 'delete'), 'error');
     }

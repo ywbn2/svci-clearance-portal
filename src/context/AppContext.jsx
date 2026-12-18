@@ -2,7 +2,7 @@ import React, { useState, useEffect, createContext, useRef, useCallback } from '
 import ReactDOM from 'react-dom';
 import { supabase } from '../supabaseClient';
 import { CheckCircleIcon, XCircleIcon } from '../icons';
-import { getAccountStatus } from '../utils/helpers';
+import { getAccountStatus, isOfficeClearedForStudent } from '../utils/helpers';
 
 const mapDepartmentsFromDb = (dData = [], dcData = []) =>
   dData.map(d => ({
@@ -219,32 +219,42 @@ export const AppProvider = ({ children }) => {
 
   useEffect(() => {
     currentUserRef.current = currentUser;
-    localStorage.setItem('portal_session', JSON.stringify(currentUser));
+    if (!currentUser) {
+      setUserPassword('');
+      sessionStorage.removeItem('portal_temp_pass');
+      localStorage.removeItem('portal_session');
+    } else {
+      localStorage.setItem('portal_session', JSON.stringify(currentUser));
+    }
   }, [currentUser]);
 
   // Sync logged-in student's session when their DB record is updated in real-time
   useEffect(() => {
+    let timerId = null;
     if (currentUser?.roleType === 'Student') {
       const updated = students.find(s => s.id === currentUser?.id);
       if (updated) {
         // Auto-logout if account becomes deactivated or expired
         const status = getAccountStatus(updated);
         if (status === 'Deactivated' || status === 'Expired') {
-          setTimeout(() => {
+          timerId = setTimeout(() => {
+            setUserPassword('');
+            sessionStorage.removeItem('portal_temp_pass');
             setCurrentUser(null);
             localStorage.removeItem('portal_session');
             showToast(`Your account has been ${status.toLowerCase()}. You have been safely logged out.`, 'error');
           }, 0);
-          return;
+          return () => { if (timerId) clearTimeout(timerId); };
         }
 
         if (JSON.stringify(updated.office_clearances) !== JSON.stringify(currentUser?.office_clearances)) {
-          setTimeout(() => {
-            setCurrentUser(prev => ({ ...prev, office_clearances: updated.office_clearances }));
+          timerId = setTimeout(() => {
+            setCurrentUser(prev => (prev ? { ...prev, office_clearances: updated.office_clearances } : null));
           }, 0);
         }
       }
     }
+    return () => { if (timerId) clearTimeout(timerId); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser?.id, currentUser?.roleType, students]);
 
@@ -359,9 +369,17 @@ export const AppProvider = ({ children }) => {
     // IP
     let ip_address = 'Unavailable';
     try {
-      const res = await fetch('https://api.ipify.org?format=json');
-      const data = await res.json();
-      ip_address = data.ip;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      try {
+        const res = await fetch('https://api.ipify.org?format=json', { signal: controller.signal });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.ip) ip_address = data.ip;
+        }
+      } finally {
+        clearTimeout(timeoutId);
+      }
     } catch {
       // Ignore error and leave ip_address as 'Unavailable'
     }
@@ -373,7 +391,7 @@ export const AppProvider = ({ children }) => {
   const logAction = async (user, action, details = '') => {
     if (!user) return;
     const { browser, os, device, ip_address } = await getClientInfo();
-    await supabase.from('audit_logs').insert([{
+    const { error } = await supabase.from('audit_logs').insert([{
       user_name: user.name || user.id || 'Unknown',
       user_role: user.roleType || 'Unknown',
       user_id: user.id || user.email || '',
@@ -384,6 +402,9 @@ export const AppProvider = ({ children }) => {
       browser,
       os
     }]);
+    if (error) {
+      console.error('[AppContext] logAction insert failed:', error.message);
+    }
   };
 
 
@@ -397,7 +418,9 @@ export const AppProvider = ({ children }) => {
         const fetchResults = await Promise.allSettled([
           isPrivileged ? supabase.from('students').select('*') : (isStudent ? supabase.from('students').select('*').eq('id', currentUserRef.current.id) : Promise.resolve({ data: [] })),
           isPrivileged ? supabase.from('admin_users').select('*') : Promise.resolve({ data: [] }),
-          isPrivileged ? supabase.from('signatories').select('id, email, name, role, office, dept_code, password, secret_key') : Promise.resolve({ data: [] }),
+          isPrivileged
+            ? supabase.from('signatories').select('id, email, name, role, office, dept_code, password, secret_key')
+            : (isStudent ? supabase.from('signatories').select('id, role, office, dept_code') : Promise.resolve({ data: [] })),
           supabase.from('courses').select('id, name, code'),
           supabase.from('departments').select('*'),
           supabase.from('department_courses').select('*'),
@@ -477,31 +500,23 @@ export const AppProvider = ({ children }) => {
       const snapshot = new Map(studentUpdateBatch.current);
       studentUpdateBatch.current.clear();
       setStudents(prev => {
-        let changed = false;
-        const updated = prev.map(s => {
-          if (snapshot.has(s.id)) {
-            changed = true;
-            return { ...s, ...snapshot.get(s.id) };
-          }
-          return s;
-        });
-        if (!changed && snapshot.size > 0) {
-          // Some updates are INSERTs
-          const inserts = Array.from(snapshot.values()).filter(u => !prev.find(s => s.id === u.id));
-          if (inserts.length > 0) return [...prev, ...inserts];
-        }
-        return updated;
+        const existingIds = new Set(prev.map(s => s.id));
+        const updated = prev.map(s => (snapshot.has(s.id) ? { ...s, ...snapshot.get(s.id) } : s));
+        const inserts = Array.from(snapshot.values()).filter(u => !existingIds.has(u.id));
+        return inserts.length > 0 ? [...updated, ...inserts] : updated;
       });
     };
 
     // Debounced student update processor
     const scheduleStudentUpdate = (studentData) => {
+      const cu = currentUserRef.current;
+      if (!cu) return;
+      if (cu.roleType === 'Student' && cu.id !== studentData.id) return;
       studentUpdateBatch.current.set(studentData.id, studentData);
       
       // Also sync currentUser if this is the logged-in student
       // Use currentUserRef to avoid stale closure over currentUser from mount-time
-      const cu = currentUserRef.current;
-      if (cu?.id === studentData.id && cu?.roleType === 'Student') {
+      if (cu.id === studentData.id && cu.roleType === 'Student') {
         setCurrentUser(prev => prev ? { ...prev, ...studentData } : null);
       }
       
@@ -527,30 +542,45 @@ export const AppProvider = ({ children }) => {
         setStudents(prev => prev.filter(s => s.id !== row.id));
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'validators' }, ({ new: row }) => {
+        if (!currentUserRef.current || currentUserRef.current.roleType === 'Student') return;
         setValidators(prev => prev.find(v => v.id === row.id) ? prev : [...prev, row]);
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'validators' }, ({ new: row }) => {
+        if (!currentUserRef.current || currentUserRef.current.roleType === 'Student') return;
         setValidators(prev => prev.map(v => v.id === row.id ? row : v));
       })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'validators' }, ({ old: row }) => {
+        if (!currentUserRef.current || currentUserRef.current.roleType === 'Student') return;
         setValidators(prev => prev.filter(v => v.id !== row.id));
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'signatories' }, ({ new: row }) => {
-        setSignatories(prev => prev.find(s => s.id === row.id) ? prev : [...prev, row]);
+        if (!currentUserRef.current) return;
+        const safeRow = currentUserRef.current.roleType === 'Student'
+          ? { id: row.id, role: row.role, office: row.office, dept_code: row.dept_code }
+          : row;
+        setSignatories(prev => prev.find(s => s.id === safeRow.id) ? prev : [...prev, safeRow]);
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'signatories' }, ({ new: row }) => {
-        setSignatories(prev => prev.map(s => s.id === row.id ? row : s));
+        if (!currentUserRef.current) return;
+        const safeRow = currentUserRef.current.roleType === 'Student'
+          ? { id: row.id, role: row.role, office: row.office, dept_code: row.dept_code }
+          : row;
+        setSignatories(prev => prev.map(s => s.id === safeRow.id ? safeRow : s));
       })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'signatories' }, ({ old: row }) => {
+        if (!currentUserRef.current) return;
         setSignatories(prev => prev.filter(s => s.id !== row.id));
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'admin_users' }, ({ new: row }) => {
+        if (!currentUserRef.current || currentUserRef.current.roleType === 'Student') return;
         setAdminUsers(prev => prev.find(a => a.id === row.id) ? prev : [...prev, row]);
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'admin_users' }, ({ new: row }) => {
+        if (!currentUserRef.current || currentUserRef.current.roleType === 'Student') return;
         setAdminUsers(prev => prev.map(a => a.id === row.id ? row : a));
       })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'admin_users' }, ({ old: row }) => {
+        if (!currentUserRef.current || currentUserRef.current.roleType === 'Student') return;
         setAdminUsers(prev => prev.filter(a => a.id !== row.id));
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'requirements' }, ({ new: row }) => {
@@ -663,16 +693,20 @@ export const AppProvider = ({ children }) => {
   }, []);
 
   // Helper: Check if an office is locked based on dependencies
-  const isOfficeLocked = (office, clearances = {}) => {
+  const isOfficeLocked = (office, clearances = {}, deptCode = '') => {
     if (!officeDependencies || !officeDependencies[office]) return false;
     const deps = officeDependencies[office];
     if (!Array.isArray(deps) || deps.length === 0) return false;
-    // Office is locked if ANY of its dependencies are not cleared
-    // We check both the exact key and any department-scoped key ending in " dep"
+    const safeClearances = clearances || {};
     return deps.some(dep => {
-      const isCleared = clearances[dep] === 'Cleared' || 
-                        Object.keys(clearances || {}).some(k => k.endsWith(` ${dep}`) && clearances[k] === 'Cleared');
-      return !isCleared;
+      if (deptCode) {
+        return !isOfficeClearedForStudent(safeClearances, dep, deptCode);
+      }
+      if (safeClearances[dep] === 'Cleared') return false;
+      const scopedCleared = Object.keys(safeClearances).some(
+        k => k.endsWith(` ${dep}`) && safeClearances[k] === 'Cleared'
+      );
+      return !scopedCleared;
     });
   };
 

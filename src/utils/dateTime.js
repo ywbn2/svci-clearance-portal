@@ -26,7 +26,7 @@ export const timeAgo = (ts, now = Date.now()) => {
   const diffSec = Math.floor((now - then.getTime()) / 1000);
   if (diffSec < 0) return formatPhTime(ts);
 
-  if (diffSec < 45) return 'Just now';
+  if (diffSec < 60) return 'Just now';
 
   const minutes = Math.floor(diffSec / 60);
   if (minutes < 60) return `${minutes} min${minutes === 1 ? '' : 's'} ago`;
@@ -34,11 +34,8 @@ export const timeAgo = (ts, now = Date.now()) => {
   const hours = Math.floor(diffSec / 3600);
   if (hours < 24) return `${hours} hr${hours === 1 ? '' : 's'} ago`;
 
-  const todayKey = phDayKey(new Date(now));
   const thenKey = phDayKey(then);
   const timeOnly = then.toLocaleString(PH_LOCALE, { timeZone: PH_TZ, timeStyle: 'short' });
-
-  if (thenKey === todayKey) return `Today, ${timeOnly}`;
 
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);

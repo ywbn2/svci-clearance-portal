@@ -47,7 +47,7 @@ const saveBtnClass =
   'flex-1 py-2.5 text-sm font-bold bg-[#092B9C] dark:bg-blue-600 text-white rounded-lg hover:bg-blue-800 dark:hover:bg-blue-700 transition-colors duration-150 disabled:opacity-50';
 
 const StudentProfilePage = () => {
-  const { currentUser, setCurrentUser, students, departments, showToast } = useContext(AppContext);
+  const { currentUser, setCurrentUser, students, setStudents, departments, showToast } = useContext(AppContext);
   const isStudent = currentUser?.roleType === 'Student';
   const student = isStudent ? (students.find(s => s.id === currentUser?.id) || currentUser) : currentUser;
 
@@ -87,10 +87,14 @@ const StudentProfilePage = () => {
       : 'admin_users';
 
     const hashedPassword = bcrypt.hashSync(pwForm.newPw, 10);
-    const { error } = await supabase.from(table).update({ password: hashedPassword }).eq('id', student.id);
+    const { data, error } = await supabase.from(table).update({ password: hashedPassword }).eq('id', student.id).select('id');
     setChangingPw(false);
     if (error) return showToast('Failed to update password: ' + error.message, 'error');
+    if (!data || data.length === 0) return showToast('Password update was rejected or account not found.', 'error');
     setCurrentUser({ ...currentUser, password: hashedPassword });
+    if (isStudent && setStudents) {
+      setStudents(prev => prev.map(s => (s.id === student.id ? { ...s, password: hashedPassword } : s)));
+    }
     showToast('Password changed successfully!');
     closePwModal();
   };
@@ -102,9 +106,10 @@ const StudentProfilePage = () => {
 
     const table = isSignatory ? 'signatories' : 'validators';
     const hashedKey = bcrypt.hashSync(keyForm.newKey, 10);
-    const { error } = await supabase.from(table).update({ secret_key: hashedKey }).eq('id', student.id);
+    const { data, error } = await supabase.from(table).update({ secret_key: hashedKey }).eq('id', student.id).select('id');
     setChangingKey(false);
     if (error) return showToast('Failed to update secret key: ' + error.message, 'error');
+    if (!data || data.length === 0) return showToast('Secret key update was rejected or account not found.', 'error');
     setCurrentUser({ ...currentUser, secret_key: hashedKey });
     showToast('Secret key changed successfully!');
     closeKeyModal();

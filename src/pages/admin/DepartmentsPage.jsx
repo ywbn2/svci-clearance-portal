@@ -41,7 +41,7 @@ const DepartmentsPage = () => {
     const codeTrimmed = deptCode.trim().toUpperCase();
     if (!nameTrimmed || !codeTrimmed) return showToast('Short Code and Full Name are strictly required.', 'error');
 
-    if (!editingDeptId && departments.some(d => (d.code || '').toLowerCase() === codeTrimmed.toLowerCase())) {
+    if (departments.some(d => (d.code || '').toLowerCase() === codeTrimmed.toLowerCase() && d.id !== editingDeptId)) {
       return showToast('A department with this code already exists.', 'error');
     }
 
@@ -51,26 +51,26 @@ const DepartmentsPage = () => {
       const rollback = [...departments];
       const rollbackStudents = [...students];
 
-      setDepartments(departments.map(d => d.id === editingDeptId ? { ...d, name: nameTrimmed, code: codeTrimmed } : d));
-      setStudents(students.map(s => s.department === oldDeptCode ? { ...s, department: codeTrimmed } : s));
+      const { error } = await supabase.from('departments').update({ name: nameTrimmed, code: codeTrimmed }).eq('id', editingDeptId);
+      if (error) {
+        return showToast(formatDbError(error, 'update'), 'error');
+      }
 
       if (oldDeptCode && oldDeptCode !== codeTrimmed) {
-        await supabase.from('students').update({ dept: codeTrimmed }).eq('dept', oldDeptCode);
-        await supabase.from('signatories').update({ dept_code: codeTrimmed }).eq('dept_code', oldDeptCode);
+        const { error: stErr } = await supabase.from('students').update({ dept: codeTrimmed }).eq('dept', oldDeptCode);
+        const { error: sigErr } = await supabase.from('signatories').update({ dept_code: codeTrimmed }).eq('dept_code', oldDeptCode);
+        if (stErr || sigErr) {
+          showToast(formatDbError(stErr || sigErr, 'sync related records for'), 'error');
+        }
         if (setSignatories) {
           setSignatories(prev => prev.map(s => s.dept_code === oldDeptCode ? { ...s, dept_code: codeTrimmed } : s));
         }
       }
 
-      const { error } = await supabase.from('departments').update({ name: nameTrimmed, code: codeTrimmed }).eq('id', editingDeptId);
-      if (error) {
-        setDepartments(rollback);
-        setStudents(rollbackStudents);
-        showToast(formatDbError(error, 'update'), 'error');
-      } else {
-        showToast('Department updated!');
-        if (logAction) logAction(currentUser, 'Edited Department', `Updated department: ${nameTrimmed} (${codeTrimmed})`);
-      }
+      setDepartments(prev => prev.map(d => d.id === editingDeptId ? { ...d, name: nameTrimmed, code: codeTrimmed } : d));
+      setStudents(prev => prev.map(s => s.dept === oldDeptCode ? { ...s, dept: codeTrimmed } : s));
+      showToast('Department updated!');
+      if (logAction) logAction(currentUser, 'Edited Department', `Updated department: ${nameTrimmed} (${codeTrimmed})`);
     } else {
       const rollback = [...departments];
       const { data, error } = await supabase
@@ -96,8 +96,8 @@ const DepartmentsPage = () => {
     const rollbackDepts = [...departments];
     const rollbackStudents = [...students];
 
-    setDepartments(departments.filter(d => d.id !== deptObj.id));
-    setStudents(students.map(s => s.department === deptObj.code ? { ...s, department: 'Unassigned' } : s));
+    setDepartments(prev => prev.filter(d => d.id !== deptObj.id));
+    setStudents(prev => prev.map(s => s.dept === deptObj.code ? { ...s, dept: 'Unassigned' } : s));
 
     const { error: dcError } = await supabase.from('department_courses').delete().eq('department_id', deptObj.id);
     if (dcError) {
@@ -106,8 +106,13 @@ const DepartmentsPage = () => {
       return showToast(formatDbError(dcError, 'delete course links for'), 'error');
     }
 
-    await supabase.from('students').update({ dept: 'Unassigned' }).eq('dept', deptObj.code);
-    await supabase.from('signatories').update({ dept_code: 'Unassigned' }).eq('dept_code', deptObj.code);
+    const { error: stDelErr } = await supabase.from('students').update({ dept: 'Unassigned' }).eq('dept', deptObj.code);
+    const { error: sigDelErr } = await supabase.from('signatories').update({ dept_code: 'Unassigned' }).eq('dept_code', deptObj.code);
+    if (stDelErr || sigDelErr) {
+      setDepartments(rollbackDepts);
+      setStudents(rollbackStudents);
+      return showToast(formatDbError(stDelErr || sigDelErr, 'detach records for'), 'error');
+    }
 
     const { error } = await supabase.from('departments').delete().eq('id', deptObj.id);
     if (error) {
@@ -152,9 +157,9 @@ const DepartmentsPage = () => {
       await supabase.from('students').update({ dept: assigningDept.code }).in('course', addedCourses);
     }
 
-    setStudents(students.map(s => {
-      if (removedCourses.includes(s.course)) return { ...s, department: 'Unassigned' };
-      if (addedCourses.includes(s.course)) return { ...s, department: assigningDept.code };
+    setStudents(prev => prev.map(s => {
+      if (removedCourses.includes(s.course)) return { ...s, dept: 'Unassigned' };
+      if (addedCourses.includes(s.course)) return { ...s, dept: assigningDept.code };
       return s;
     }));
 

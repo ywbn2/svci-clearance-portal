@@ -6,21 +6,18 @@ import * as XLSX from 'xlsx';
 import { DashboardIcon, StudentsIcon, PenIcon, ShieldIcon, BookIcon, BuildingIcon, FileCheckIcon, FileTextIcon, SunIcon, MoonIcon, CheckCircleIcon, XCircleIcon, AlertTriangleIcon, CalendarIcon, UserIcon, UsersIcon, KeyIcon, LogOutIcon, EyeIcon, EyeOffIcon, PlusIcon, SaveIcon, Trash2Icon, FileSignatureIcon, UploadIcon, DownloadIcon, ChevronRightIcon, SearchIcon, MenuIcon, XIcon, SettingsIcon, ShieldCheckIcon, LockIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
-import { getAccountStatus } from '../../utils/helpers';
+import { getAccountStatus, resolveStudentDeptCode, getOfficeClearanceStatus } from '../../utils/helpers';
 import bcrypt from 'bcryptjs';
 
 const DashboardPage = () => {
   const navigate = useNavigate();
-  const { signingEnabled, setSigningEnabled, students, showToast, offices, signatories, validators, adminUsers, showConfirm, logAction, currentUser } = useContext(AppContext);
+  const { signingEnabled, setSigningEnabled, students, setStudents, departments, showToast, offices, signatories, validators, adminUsers, showConfirm, logAction, currentUser } = useContext(AppContext);
   const isSuperAdmin = currentUser?.role === 'Super Admin';
 
   const getStudentOfficeStatus = (student, office) => {
     if (!student || !student.office_clearances) return 'Pending';
-    if (student.office_clearances[office]) return student.office_clearances[office];
-    // Check if there is a department-scoped key ending in " " + office (e.g. "CSD Department Dean")
-    const scopedKey = Object.keys(student.office_clearances).find(k => k.endsWith(` ${office}`));
-    if (scopedKey) return student.office_clearances[scopedKey];
-    return 'Pending';
+    const deptCode = resolveStudentDeptCode(student, departments);
+    return getOfficeClearanceStatus(student.office_clearances, office, deptCode);
   };
 
   // --- Wipe All Data: Password Modal State ---
@@ -40,6 +37,9 @@ const DashboardPage = () => {
       return new Date(ts).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' });
     };
 
+    let studentsOk = false;
+    let logsOk = false;
+
     // ── File 1: Student Clearance Statuses ──
     try {
       const wb1 = XLSX.utils.book_new();
@@ -56,7 +56,7 @@ const DashboardPage = () => {
           s.email || '—',
           overallStatus,
           ...offices.map(o => getStudentOfficeStatus(s, o)),
-          s.expiry_date ? formatTime(s.expiry_date) : '—'
+          s.expiration_date ? formatTime(s.expiration_date) : '—'
         ];
       });
       const ws1 = XLSX.utils.aoa_to_sheet([studentHeaders, ...studentRows]);
@@ -66,6 +66,7 @@ const DashboardPage = () => {
       ];
       XLSX.utils.book_append_sheet(wb1, ws1, 'Student Clearance Status');
       XLSX.writeFile(wb1, `${filePrefix}_Students_${today}.xlsx`);
+      studentsOk = true;
     } catch (err) {
       showToast(`Student export failed: ${err.message}`, 'error');
     }
@@ -116,9 +117,12 @@ const DashboardPage = () => {
       ];
       XLSX.utils.book_append_sheet(wb2, ws2, 'Audit Logs');
       XLSX.writeFile(wb2, `${filePrefix}_AuditLogs_${today}.xlsx`);
+      logsOk = true;
     } catch (err) {
       showToast(`Audit log export failed: ${err.message}`, 'error');
     }
+
+    return { ok: studentsOk && logsOk, studentsOk, logsOk };
   };
 
   const handleWipeConfirm = async () => {
@@ -134,17 +138,35 @@ const DashboardPage = () => {
 
     setWiping(true);
 
-    // 2. Export backup Excel BEFORE wiping
-    await exportBackupExcel('SVCI_PreWipe_Backup');
-
-    // 3. Perform the actual wipe
-    const allIds = students.map(s => s.id);
-    for (let i = 0; i < allIds.length; i += 100) {
-      await supabase.from('students').delete().in('id', allIds.slice(i, i + 100));
+    // 2. Export backup Excel BEFORE wiping — abort if backup fails
+    const backup = await exportBackupExcel('SVCI_PreWipe_Backup');
+    if (!backup.ok) {
+      setWiping(false);
+      showToast('Backup export failed. Wipe was aborted to prevent data loss.', 'error');
+      return;
     }
 
-    if (logAction) logAction(currentUser, 'System Wipe', `Permanently deleted all ${allIds.length} student accounts. Pre-wipe Excel backup was auto-exported.`);
-    showToast('All student data wiped. Backup Excel exported successfully.', 'success');
+    // 3. Perform the actual wipe and track errors
+    const allIds = students.map(s => s.id);
+    const deletedIds = new Set();
+    let hasDeleteError = false;
+    for (let i = 0; i < allIds.length; i += 100) {
+      const chunk = allIds.slice(i, i + 100);
+      const { error } = await supabase.from('students').delete().in('id', chunk);
+      if (error) hasDeleteError = true;
+      else chunk.forEach(id => deletedIds.add(id));
+    }
+
+    if (deletedIds.size > 0 && setStudents) {
+      setStudents(prev => prev.filter(s => !deletedIds.has(s.id)));
+    }
+
+    if (hasDeleteError) {
+      showToast(`Wipe completed with errors (${deletedIds.size}/${allIds.length} deleted).`, 'error');
+    } else {
+      if (logAction) logAction(currentUser, 'System Wipe', `Permanently deleted all ${allIds.length} student accounts. Pre-wipe Excel backup was auto-exported.`);
+      showToast('All student data wiped. Backup Excel exported successfully.', 'success');
+    }
 
     setWiping(false);
     setShowWipeModal(false);
@@ -167,7 +189,7 @@ const DashboardPage = () => {
           { title: "Deactivated / Expired", val: students.filter(s => getAccountStatus(s) !== 'Active').length, color: "border-rose-500 text-rose-600 dark:text-rose-400" },
           { title: "100% Cleared", val: students.filter(s => {
               // Build the effective office list for this student (global + dept-scoped)
-              const sCode = (s.department || '').trim().toLowerCase();
+              const sCode = resolveStudentDeptCode(s, departments).toLowerCase();
               const deptScopedForStudent = signatories
                 .filter(sig => ['Dept. Dean','Dept. Treasurer','Dept. Governor','Dept. Adviser'].includes(sig.role) && (sig.dept_code||'').trim().toLowerCase() === sCode)
                 .map(sig => sig.office).filter(Boolean);
@@ -208,7 +230,8 @@ const DashboardPage = () => {
               onClick={async () => {
                 if (await showConfirm(`Are you sure you want to ${signingEnabled ? 'DISABLE' : 'ENABLE'} system-wide manual clearance signing?`)) {
                   const newVal = !signingEnabled;
-                  await supabase.from('app_settings').update({ signing_enabled: newVal }).eq('id', 1);
+                  const { error } = await supabase.from('app_settings').update({ signing_enabled: newVal }).eq('id', 1);
+                  if (error) return showToast(`Failed to update signing setting: ${error.message}`, 'error');
                   setSigningEnabled(newVal);
                   showToast(`Clearance Signing has been ${newVal ? 'ENABLED' : 'DISABLED'}.`);
                   if (logAction) logAction({ name: currentUser?.name || 'Admin', roleType: 'Admin' }, `System Settings`, `Global Clearance Signing ${newVal ? 'Enabled' : 'Disabled'}`);
@@ -223,14 +246,25 @@ const DashboardPage = () => {
               disabled={!isSuperAdmin}
               onClick={async () => {
                 if (await showConfirm("Are you sure you want to clear ALL audit logs? This cannot be undone.", "Clear All Logs", true)) {
-                  const { data: logIds } = await supabase.from('audit_logs').select('id');
-                  if (!logIds || logIds.length === 0) return showToast("No logs to clear.", "error");
-                  const ids = logIds.map(l => l.id);
-                  for (let i = 0; i < ids.length; i += 100) {
-                    await supabase.from('audit_logs').delete().in('id', ids.slice(i, i + 100));
+                  let totalDeleted = 0;
+                  let hasError = false;
+                  while (true) {
+                    const { data: logIds, error: fetchErr } = await supabase.from('audit_logs').select('id').limit(500);
+                    if (fetchErr) { hasError = true; break; }
+                    if (!logIds || logIds.length === 0) break;
+                    const ids = logIds.map(l => l.id);
+                    for (let i = 0; i < ids.length; i += 100) {
+                      const chunk = ids.slice(i, i + 100);
+                      const { error: delErr } = await supabase.from('audit_logs').delete().in('id', chunk);
+                      if (delErr) { hasError = true; break; }
+                      totalDeleted += chunk.length;
+                    }
+                    if (hasError || logIds.length < 500) break;
                   }
-                  showToast(`${ids.length} audit log(s) cleared successfully.`);
-                  if (logAction) logAction(currentUser, `Log Clearance`, `Cleared all ${ids.length} audit logs.`);
+                  if (hasError) return showToast(`Audit log clearance encountered errors (${totalDeleted} removed).`, 'error');
+                  if (totalDeleted === 0) return showToast("No logs to clear.", "error");
+                  showToast(`${totalDeleted} audit log(s) cleared successfully.`);
+                  if (logAction) logAction(currentUser, `Log Clearance`, `Cleared all ${totalDeleted} audit logs.`);
                 }
               }} 
               className={`w-full py-2 font-bold rounded-xl transition ${!isSuperAdmin ? 'opacity-50 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200 dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700' : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 font-bold rounded-xl hover:bg-slate-100'}`}
@@ -243,12 +277,15 @@ const DashboardPage = () => {
                   // 1. Export backup Excel BEFORE resetting — pass the reset action as a synthetic log entry
                   // so it appears in the exported log even though it's written to DB after the export
                   showToast('Exporting backup before reset...', 'success');
-                  await exportBackupExcel('SVCI_PreReset_Backup', {
+                  const backup = await exportBackupExcel('SVCI_PreReset_Backup', {
                     user_name: currentUser?.name || currentUser?.email || 'Super Admin',
                     user_role: currentUser?.role || 'Super Admin',
                     action: 'System Reset',
                     details: `Initiated semester reset — all clearances and validator approvals will be wiped, all requirements deleted.`
                   });
+                  if (!backup.ok) {
+                    return showToast('Backup export failed. Semester reset was aborted to prevent data loss.', 'error');
+                  }
 
                   // 2. Reset all clearances AND validator approvals to Pending/empty
                   let hasStudentError = false;

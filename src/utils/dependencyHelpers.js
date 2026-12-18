@@ -1,3 +1,5 @@
+import { isOfficeClearedForStudent } from './helpers.js';
+
 /**
  * Dependency Management Helpers
  * Utilities for managing office clearance dependencies and checking lock status
@@ -9,9 +11,10 @@
  * @param {object} dependencies - The office dependencies config { office: [required_offices] }
  * @param {object} students - Array of students with their clearances
  * @param {string} studentId - The specific student ID to check
+ * @param {string} deptCode - Optional student department code for dept-scoped keys
  * @returns {object} { isLocked: boolean, reason: string, requiredOffices: string[] }
  */
-export const checkOfficeLocked = (office, dependencies, students, studentId) => {
+export const checkOfficeLocked = (office, dependencies, students, studentId, deptCode = '') => {
   if (!dependencies || !dependencies[office]) {
     return { isLocked: false, reason: '', requiredOffices: [] };
   }
@@ -31,9 +34,11 @@ export const checkOfficeLocked = (office, dependencies, students, studentId) => 
     };
   }
 
-  // Check if all required offices are cleared
+  const effectiveDeptCode = deptCode || student.dept || '';
+
+  // Check if all required offices are cleared (supporting dept-scoped keys)
   const unclearedRequired = requiredOffices.filter(
-    req => student.office_clearances[req] !== 'Cleared'
+    req => !isOfficeClearedForStudent(student.office_clearances, req, effectiveDeptCode)
   );
 
   if (unclearedRequired.length > 0) {
@@ -118,17 +123,20 @@ export const validateDependencies = (dependencies, validOffices) => {
     visited.add(office);
     rec.add(office);
 
-    const deps = dependencies[office] || [];
-    for (const dep of deps) {
-      if (!visited.has(dep)) {
-        if (hasCycle(dep)) return true;
-      } else if (rec.has(dep)) {
-        return true;
+    try {
+      const deps = dependencies[office];
+      if (!Array.isArray(deps)) return false;
+      for (const dep of deps) {
+        if (!visited.has(dep)) {
+          if (hasCycle(dep)) return true;
+        } else if (rec.has(dep)) {
+          return true;
+        }
       }
+      return false;
+    } finally {
+      rec.delete(office);
     }
-
-    rec.delete(office);
-    return false;
   };
 
   Object.keys(dependencies).forEach(office => {
@@ -150,21 +158,29 @@ export const validateDependencies = (dependencies, validOffices) => {
  * @param {string[]} offices - Array of all office names
  * @returns {object} { office: { isLocked, required, cleared } }
  */
-export const getDependencySummary = (student, dependencies, offices) => {
+export const getDependencySummary = (student, dependencies, offices, deptCode = '') => {
   const summary = {};
+  const effectiveDeptCode = deptCode || student?.dept || '';
 
   offices.forEach(office => {
-    const { isLocked, requiredOffices } = checkOfficeLocked(office, dependencies, [student], student.id);
-    const clearedRequired = requiredOffices.filter(
-      req => student.office_clearances?.[req] === 'Cleared'
+    const allRequired = Array.isArray(dependencies?.[office]) ? dependencies[office] : [];
+    const { isLocked, requiredOffices: pendingOffices } = checkOfficeLocked(
+      office,
+      dependencies,
+      [student],
+      student.id,
+      effectiveDeptCode
+    );
+    const clearedRequired = allRequired.filter(
+      req => isOfficeClearedForStudent(student.office_clearances, req, effectiveDeptCode)
     ).length;
 
     summary[office] = {
       isLocked,
-      totalRequired: requiredOffices.length,
+      totalRequired: allRequired.length,
       clearedRequired,
-      pendingRequired: requiredOffices.length - clearedRequired,
-      requiredOffices
+      pendingRequired: pendingOffices.length,
+      requiredOffices: pendingOffices
     };
   });
 

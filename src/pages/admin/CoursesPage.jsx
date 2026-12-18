@@ -25,34 +25,40 @@ const CoursesPage = () => {
     const nameTrimmed = courseName.trim();
     const codeTrimmed = courseCode.trim();
     if (!nameTrimmed || !codeTrimmed) return showToast('Both name and code are required.', 'error');
-    if (!editingCourseId && courses.some(c => c.code?.toLowerCase() === codeTrimmed.toLowerCase())) {
+    if (courses.some(c => c.code?.toLowerCase() === codeTrimmed.toLowerCase() && c.id !== editingCourseId)) {
         return showToast('A course with that short code already exists.', 'error');
     }
 
     setShowModal(false); // Instant response
 
     if (editingCourseId) {
-      if (oldCourseCode && oldCourseCode !== codeTrimmed) {
-        await supabase.from('department_courses').update({ course_name: codeTrimmed }).eq('course_name', oldCourseCode);
-        await supabase.from('students').update({ course: codeTrimmed }).eq('course', oldCourseCode);
+      const rollback = [...courses];
+      const rollbackDepts = [...departments];
+      const rollbackStudents = [...students];
+
+      const { error } = await supabase.from('courses').update({ name: nameTrimmed, code: codeTrimmed }).eq('id', editingCourseId);
+      if (error) {
+        setCourses(rollback);
+        setDepartments(rollbackDepts);
+        setStudents(rollbackStudents);
+        return showToast('Failed to update course: ' + (error.message || error.code), 'error');
       }
 
-      const rollback = [...courses];
-      setCourses(courses.map(c => c.id === editingCourseId ? { ...c, name: nameTrimmed, code: codeTrimmed } : c));
-      setDepartments(departments.map(d => ({
+      if (oldCourseCode && oldCourseCode !== codeTrimmed) {
+        const { error: dcErr } = await supabase.from('department_courses').update({ course_name: codeTrimmed }).eq('course_name', oldCourseCode);
+        const { error: stErr } = await supabase.from('students').update({ course: codeTrimmed }).eq('course', oldCourseCode);
+        if (dcErr || stErr) {
+          showToast('Course updated, but syncing related records had errors.', 'error');
+        }
+      }
+
+      setCourses(prev => prev.map(c => c.id === editingCourseId ? { ...c, name: nameTrimmed, code: codeTrimmed } : c));
+      setDepartments(prev => prev.map(d => ({
         ...d, assignedCourses: d.assignedCourses.map(ac => ac === oldCourseCode ? codeTrimmed : ac)
       })));
-      setStudents(students.map(s => s.course === oldCourseCode ? { ...s, course: codeTrimmed } : s));
-
-      supabase.from('courses').update({ name: nameTrimmed, code: codeTrimmed }).eq('id', editingCourseId).then(({error}) => {
-        if (error) {
-          setCourses(rollback);
-          showToast('Failed to update course: ' + (error.message || error.code), 'error');
-        } else {
-          showToast('Course updated successfully!', 'success');
-          logAction(currentUser, 'Edited Course', `Updated course: ${nameTrimmed} (${codeTrimmed})`);
-        }
-      });
+      setStudents(prev => prev.map(s => s.course === oldCourseCode ? { ...s, course: codeTrimmed } : s));
+      showToast('Course updated successfully!', 'success');
+      logAction(currentUser, 'Edited Course', `Updated course: ${nameTrimmed} (${codeTrimmed})`);
     } else {
       const tempId = Math.random().toString(36).substring(2, 9);
       const newCourse = { id: tempId, name: nameTrimmed, code: codeTrimmed };
@@ -83,9 +89,12 @@ const CoursesPage = () => {
       setStudents(students.map(s => s.course === c.code ? { ...s, course: 'Unassigned' } : s));
 
       try {
-        await supabase.from('department_courses').delete().eq('course_name', c.code);
-        await supabase.from('students').update({ course: 'Unassigned' }).eq('course', c.code);
-        await supabase.from('courses').delete().eq('id', c.id);
+        const { error: dcErr } = await supabase.from('department_courses').delete().eq('course_name', c.code);
+        if (dcErr) throw dcErr;
+        const { error: stErr } = await supabase.from('students').update({ course: 'Unassigned' }).eq('course', c.code);
+        if (stErr) throw stErr;
+        const { error: cErr } = await supabase.from('courses').delete().eq('id', c.id);
+        if (cErr) throw cErr;
         
         showToast(`Course '${c.code}' removed.`, 'error');
         logAction(currentUser, 'Deleted Course', `Removed course: ${c.code}`);

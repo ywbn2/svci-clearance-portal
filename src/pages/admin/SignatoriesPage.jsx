@@ -5,7 +5,7 @@ import { DashboardIcon, StudentsIcon, PenIcon, ShieldIcon, BookIcon, BuildingIco
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
 import { Modal, ModalPortal } from '../../components/Navigation';
-import { getScopedOfficeName } from '../../utils/helpers';
+import { getScopedOfficeName, resolveStudentDeptCode } from '../../utils/helpers';
 import bcrypt from 'bcryptjs';
 
 const normDeptCode = (code) => (code || '').trim().toUpperCase();
@@ -25,7 +25,7 @@ const signatoryHasSlot = (signatories, { role, deptCode, office, excludeId, isDe
   });
 
 const SignatoriesPage = () => {
-  const { offices, setOffices, officeCategories, setOfficeCategories, signatories, setSignatories, departments, students, setStudents, requirements, setRequirements, showToast, showConfirm, logAction, currentUser, adminUsers, validators } = useContext(AppContext);
+  const { offices, setOffices, officeCategories, setOfficeCategories, officeDependencies, setOfficeDependencies, signatories, setSignatories, departments, students, setStudents, requirements, setRequirements, showToast, showConfirm, logAction, currentUser, adminUsers, validators, setValidators } = useContext(AppContext);
   const [showAddOffice, setShowAddOffice] = useState(false);
   const [newOffice, setNewOffice] = useState('');
   const [newOfficeCategory, setNewOfficeCategory] = useState('School Clearance');
@@ -82,6 +82,8 @@ const SignatoriesPage = () => {
       if (isDuplicate) {
         showToast(`The office '${trimmed}' already exists!`, 'error');
       } else {
+        const rollbackOffices = [...offices];
+        const rollbackCats = { ...officeCategories };
         const newOffices = [...offices, trimmed];
         const newCats = { ...officeCategories, [trimmed]: newOfficeCategory };
         
@@ -93,7 +95,8 @@ const SignatoriesPage = () => {
 
         try {
           // 1. Update app_settings
-          await supabase.from('app_settings').update({ offices: newOffices, office_categories: newCats }).eq('id', 1);
+          const { error: settingsErr } = await supabase.from('app_settings').update({ offices: newOffices, office_categories: newCats }).eq('id', 1);
+          if (settingsErr) throw settingsErr;
           
           // 2. IMPORTANT: Initialize this office for ALL students
           // This ensures signing and status calculation works for the new office immediately
@@ -106,7 +109,9 @@ const SignatoriesPage = () => {
                 const nextClearances = { ...(s.office_clearances || {}), [trimmed]: 'Pending' };
                 return supabase.from('students').update({ office_clearances: nextClearances }).eq('id', s.id);
               });
-              await Promise.all(promises);
+              const results = await Promise.all(promises);
+              const firstErr = results.find(r => r.error)?.error;
+              if (firstErr) throw firstErr;
             }
             
             // Sync local state
@@ -118,7 +123,9 @@ const SignatoriesPage = () => {
           
           showToast(`Office '${trimmed}' added and initialized for all students!`);
         } catch (err) {
-          showToast(`Office added but student sync failed: ${err.message}`, "error");
+          setOffices(rollbackOffices);
+          setOfficeCategories(rollbackCats);
+          showToast(`Failed to add office: ${err.message}`, "error");
         }
       }
     }
@@ -128,20 +135,35 @@ const SignatoriesPage = () => {
     if (await showConfirm(`Are you sure you want to delete the ${officeName} office? Signatories assigned here will become Unassigned.`)) {
       const rollbackOffices = [...offices];
       const rollbackCats = { ...officeCategories };
+      const rollbackDeps = { ...(officeDependencies || {}) };
       const rollbackSigs = [...signatories];
+      const rollbackVals = [...(validators || [])];
 
       const newOffices = offices.filter(o => o !== officeName);
       const newCats = { ...officeCategories };
       delete newCats[officeName];
+      const newDeps = {};
+      Object.entries(officeDependencies || {}).forEach(([k, deps]) => {
+        if (k === officeName) return;
+        const filtered = (deps || []).filter(d => d !== officeName);
+        if (filtered.length > 0) newDeps[k] = filtered;
+      });
       
       setOffices(newOffices);
       setOfficeCategories(newCats);
+      setOfficeDependencies(newDeps);
       setSignatories(signatories.map(s => s.office === officeName ? { ...s, office: 'Unassigned' } : s));
+      setValidators((validators || []).map(v => v.office === officeName ? { ...v, office: 'Unassigned' } : v));
 
       try {
-        await supabase.from('signatories').update({ office: 'Unassigned' }).eq('office', officeName);
-        await supabase.from('requirements').delete().eq('office', officeName);
-        await supabase.from('app_settings').update({ offices: newOffices, office_categories: newCats }).eq('id', 1);
+        const { error: sigErr } = await supabase.from('signatories').update({ office: 'Unassigned' }).eq('office', officeName);
+        if (sigErr) throw sigErr;
+        const { error: valErr } = await supabase.from('validators').update({ office: 'Unassigned' }).eq('office', officeName);
+        if (valErr) throw valErr;
+        const { error: reqErr } = await supabase.from('requirements').delete().eq('office', officeName);
+        if (reqErr) throw reqErr;
+        const { error: setErr } = await supabase.from('app_settings').update({ offices: newOffices, office_categories: newCats, office_dependencies: newDeps }).eq('id', 1);
+        if (setErr) throw setErr;
         
         // CLEANUP: Remove this office key from all students' records
         const studentsToCleanup = students.filter(s => s.office_clearances && s.office_clearances[officeName]);
@@ -151,7 +173,9 @@ const SignatoriesPage = () => {
             delete nextClearances[officeName];
             return supabase.from('students').update({ office_clearances: nextClearances }).eq('id', s.id);
           });
-          await Promise.all(cleanupPromises);
+          const cleanupRes = await Promise.all(cleanupPromises);
+          const firstErr = cleanupRes.find(r => r.error)?.error;
+          if (firstErr) throw firstErr;
           setStudents(prev => prev.map(s => {
             if (s.office_clearances && s.office_clearances[officeName]) {
               const next = { ...s.office_clearances };
@@ -167,7 +191,9 @@ const SignatoriesPage = () => {
       } catch (err) {
         setOffices(rollbackOffices);
         setOfficeCategories(rollbackCats);
+        setOfficeDependencies(rollbackDeps);
         setSignatories(rollbackSigs);
+        setValidators(rollbackVals);
         showToast(`Deletion failed: ${err.message}`, "error");
       }
     }
@@ -178,6 +204,16 @@ const SignatoriesPage = () => {
     if (!newName) return showToast("Office name cannot be empty", "error");
     
     const nameChanged = newName !== officeName;
+    if (nameChanged && offices.some(o => o !== officeName && o.toLowerCase() === newName.toLowerCase())) {
+      return showToast(`An office named '${newName}' already exists!`, "error");
+    }
+
+    const rollbackOffices = [...offices];
+    const rollbackCats = { ...officeCategories };
+    const rollbackDeps = { ...(officeDependencies || {}) };
+    const rollbackSigs = [...signatories];
+    const rollbackVals = [...(validators || [])];
+
     // Rename in offices array if needed
     const newOffices = nameChanged ? offices.map(o => o === officeName ? newName : o) : offices;
     // Migrate category key if name changed
@@ -188,17 +224,29 @@ const SignatoriesPage = () => {
     } else {
       newCats[officeName] = editingCategory;
     }
+
+    const newDeps = {};
+    Object.entries(officeDependencies || {}).forEach(([k, deps]) => {
+      const nextKey = nameChanged && k === officeName ? newName : k;
+      newDeps[nextKey] = (deps || []).map(d => (nameChanged && d === officeName ? newName : d));
+    });
     
     setOffices(newOffices);
     setOfficeCategories(newCats);
+    setOfficeDependencies(newDeps);
 
     try {
-      await supabase.from('app_settings').update({ offices: newOffices, office_categories: newCats }).eq('id', 1);
+      const { error: setErr } = await supabase.from('app_settings').update({ offices: newOffices, office_categories: newCats, office_dependencies: newDeps }).eq('id', 1);
+      if (setErr) throw setErr;
       
-      // Also update any signatories assigned to the old office name
+      // Also update any signatories/validators assigned to the old office name
       if (nameChanged) {
-        await supabase.from('signatories').update({ office: newName }).eq('office', officeName);
-        await supabase.from('requirements').update({ office: newName }).eq('office', officeName);
+        const { error: sigErr } = await supabase.from('signatories').update({ office: newName }).eq('office', officeName);
+        if (sigErr) throw sigErr;
+        const { error: valErr } = await supabase.from('validators').update({ office: newName }).eq('office', officeName);
+        if (valErr) throw valErr;
+        const { error: reqErr } = await supabase.from('requirements').update({ office: newName }).eq('office', officeName);
+        if (reqErr) throw reqErr;
         
         // CRITICAL: Migrate student clearance keys
         const studentsToUpdate = students.filter(s => s.office_clearances && s.office_clearances[officeName]);
@@ -209,7 +257,9 @@ const SignatoriesPage = () => {
             delete nextClearances[officeName];
             return supabase.from('students').update({ office_clearances: nextClearances }).eq('id', s.id);
           });
-          await Promise.all(updates);
+          const updateRes = await Promise.all(updates);
+          const firstErr = updateRes.find(r => r.error)?.error;
+          if (firstErr) throw firstErr;
           
           setStudents(prev => prev.map(s => {
             if (s.office_clearances && s.office_clearances[officeName]) {
@@ -223,10 +273,16 @@ const SignatoriesPage = () => {
         }
 
         setSignatories(signatories.map(s => s.office === officeName ? { ...s, office: newName } : s));
+        setValidators((validators || []).map(v => v.office === officeName ? { ...v, office: newName } : v));
         setRequirements(requirements.map(r => r.office === officeName ? { ...r, office: newName } : r));
       }
       showToast(`Office '${newName}' updated!`);
     } catch (err) {
+      setOffices(rollbackOffices);
+      setOfficeCategories(rollbackCats);
+      setOfficeDependencies(rollbackDeps);
+      setSignatories(rollbackSigs);
+      setValidators(rollbackVals);
       showToast("Sync Error: " + err.message, "error");
     } finally {
       setEditingOffice(null);
@@ -375,48 +431,64 @@ const SignatoriesPage = () => {
         const sig = signatories.find(s => s.id === id);
         if (!sig) return;
 
-        setSignatories(signatories.filter(s => s.id !== id));
-        setRequirements(requirements.filter(r => r.office !== sig.office && r.author !== sig.email));
-
         const isDeptSpecific = ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(sig.role) || ['Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(sig.office);
-        const sigDeptCode = (sig.dept_code || '').trim().toLowerCase();
-        // Dual-match: also find legacy students who stored full dept name instead of code
-        const sigDeptName = (departments.find(d => (d.code || '').toLowerCase() === sigDeptCode)?.name || '').trim().toLowerCase();
-        const targetStudents = isDeptSpecific && sig.dept_code 
-          ? students.filter(s => {
-              const sCode = (s.department || '').trim().toLowerCase();
-              const sName = (s.dept || '').trim().toLowerCase();
-              return sCode === sigDeptCode || (sName !== '' && sName === sigDeptName);
-            })
+        const sigDeptCodeRaw = (sig.dept_code || '').trim();
+        const sigDeptCode = sigDeptCodeRaw.toLowerCase();
+        const scopedClearanceKey = sigDeptCodeRaw && sig.office ? `${sigDeptCodeRaw} ${sig.office}` : null;
+
+        setSignatories(signatories.filter(s => s.id !== id));
+        setRequirements(requirements.filter(r => {
+          if (sig.email && r.author === sig.email) return false;
+          if (isDeptSpecific && sigDeptCode) {
+            return !(r.office === sig.office && (r.dept_code || '').trim().toLowerCase() === sigDeptCode);
+          }
+          return r.office !== sig.office;
+        }));
+
+        const targetStudents = isDeptSpecific && sigDeptCode
+          ? students.filter(s => resolveStudentDeptCode(s, departments).toLowerCase() === sigDeptCode)
           : students;
 
+        const stripSigClearances = (clearancesObj) => {
+          const next = { ...(clearancesObj || {}) };
+          if (sig.office) delete next[sig.office];
+          if (scopedClearanceKey) delete next[scopedClearanceKey];
+          return next;
+        };
+
         if (targetStudents.length > 0) {
-          setStudents(students.map(s => {
-            if (targetStudents.some(ts => ts.id === s.id)) {
-              const newClearances = { ...(s.office_clearances || {}) };
-              delete newClearances[sig.office];
-              return { ...s, office_clearances: newClearances };
-            }
-            return s;
-          }));
+          const targetIdSet = new Set(targetStudents.map(ts => ts.id));
+          setStudents(students.map(s => (targetIdSet.has(s.id) ? { ...s, office_clearances: stripSigClearances(s.office_clearances) } : s)));
         }
 
         // Apply to DB after optimistic update
-        await supabase.from('requirements').delete().eq('office', sig.office || '');
+        if (isDeptSpecific && sigDeptCodeRaw) {
+          const { error: reqOfficeErr } = await supabase
+            .from('requirements')
+            .delete()
+            .eq('office', sig.office || '')
+            .eq('dept_code', sigDeptCodeRaw);
+          if (reqOfficeErr) throw reqOfficeErr;
+        } else {
+          const { error: reqOfficeErr } = await supabase.from('requirements').delete().eq('office', sig.office || '');
+          if (reqOfficeErr) throw reqOfficeErr;
+        }
         if (sig.email) {
-          await supabase.from('requirements').delete().eq('author', sig.email);
+          const { error: reqAuthorErr } = await supabase.from('requirements').delete().eq('author', sig.email);
+          if (reqAuthorErr) throw reqAuthorErr;
         }
 
         if (targetStudents.length > 0) {
-          const updates = targetStudents.map(s => {
-            const newClearances = { ...(s.office_clearances || {}) };
-            delete newClearances[sig.office];
-            return supabase.from('students').update({ office_clearances: newClearances }).eq('id', s.id);
-          });
-          await Promise.all(updates);
+          const updates = targetStudents.map(s =>
+            supabase.from('students').update({ office_clearances: stripSigClearances(s.office_clearances) }).eq('id', s.id)
+          );
+          const updateRes = await Promise.all(updates);
+          const firstErr = updateRes.find(r => r.error)?.error;
+          if (firstErr) throw firstErr;
         }
 
-        await supabase.from('signatories').delete().eq('id', id);
+        const { error: delSigErr } = await supabase.from('signatories').delete().eq('id', id);
+        if (delSigErr) throw delSigErr;
         
         showToast("Account deleted and all associated data revoked.", "error"); 
         logAction(currentUser, 'Deleted Signatory', `Removed account and wiped cascade data for: ${sig.email}`);
@@ -718,15 +790,15 @@ const SignatoriesPage = () => {
                 <optgroup label="School Clearance" className="font-black text-slate-800 dark:text-white bg-slate-100 dark:bg-slate-800">
                   {offices.filter(o => officeCategories[o] === 'School Clearance' || !officeCategories[o]).map(o => {
                     const assignedSigs = signatories.filter(s => s.office === o);
-                    const isDeptRole = ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser', 'SSG Treasurer', 'SSG President', 'SSG Adviser'].includes(sigFormData.role);
-                    const isDepartmentalOffice = o.startsWith('Dept. ') || o.includes("Dean's Office") || o.startsWith('SSG ');
+                    const isDeptRole = ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(sigFormData.role);
+                    const isDepartmentalOffice = o.startsWith('Dept. ') || o.includes("Dean's Office");
                     const roleMismatch = (isGlobalSignatoryRole(sigFormData.role) && isDepartmentalOffice) || (isDeptRole && !isDepartmentalOffice);
                     const isTakenGlobally = !isDeptRole && assignedSigs.length > 0 && !assignedSigs.some(s => s.id === editingSigId);
                     const isDisabled = roleMismatch || isTakenGlobally;
                     
                     let statusTitle = '';
                     if (roleMismatch) statusTitle = isGlobalSignatoryRole(sigFormData.role) ? '(Dept-Scoped Only)' : '(Global Office Only)';
-                    else if (isTakenGlobally) statusTitle = `(Assigned to ${assignedSigs[0].name})`;
+                    else if (isTakenGlobally) statusTitle = `(Assigned to ${assignedSigs[0].name || assignedSigs[0].email})`;
 
                     return (
                       <option key={o} value={o} disabled={isDisabled} className={isDisabled ? "italic text-slate-400" : "font-bold bg-white dark:bg-slate-900"}>
@@ -740,15 +812,15 @@ const SignatoriesPage = () => {
                 <optgroup label="SSG Clearance" className="font-black text-slate-800 dark:text-white bg-slate-100 dark:bg-slate-800">
                   {offices.filter(o => officeCategories[o] === 'SSG Clearance').map(o => {
                     const assignedSigs = signatories.filter(s => s.office === o);
-                    const isDeptRole = ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser', 'SSG Treasurer', 'SSG President', 'SSG Adviser'].includes(sigFormData.role);
-                    const isDepartmentalOffice = o.startsWith('Dept. ') || o.includes("Dean's Office") || o.startsWith('SSG ');
+                    const isDeptRole = ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(sigFormData.role);
+                    const isDepartmentalOffice = o.startsWith('Dept. ') || o.includes("Dean's Office");
                     const roleMismatch = (isGlobalSignatoryRole(sigFormData.role) && isDepartmentalOffice) || (isDeptRole && !isDepartmentalOffice);
                     const isTakenGlobally = !isDeptRole && assignedSigs.length > 0 && !assignedSigs.some(s => s.id === editingSigId);
                     const isDisabled = roleMismatch || isTakenGlobally;
                     
                     let statusTitle = '';
                     if (roleMismatch) statusTitle = isGlobalSignatoryRole(sigFormData.role) ? '(Dept-Scoped Only)' : '(Global Office Only)';
-                    else if (isTakenGlobally) statusTitle = `(Assigned to ${assignedSigs[0].name})`;
+                    else if (isTakenGlobally) statusTitle = `(Assigned to ${assignedSigs[0].name || assignedSigs[0].email})`;
 
                     return (
                       <option key={o} value={o} disabled={isDisabled} className={isDisabled ? "italic text-slate-400" : "font-bold bg-white dark:bg-slate-900"}>

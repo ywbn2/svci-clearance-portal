@@ -18,6 +18,10 @@ const DependencyManagementPage = () => {
   const [activeTab, setActiveTab] = useState('overview');
   const [showEditorModal, setShowEditorModal] = useState(false);
 
+  const suggestedOrder = useMemo(() => {
+    return suggestSigningOrder(offices, officeDependencies);
+  }, [offices, officeDependencies]);
+
   // Super Admin check
   if (currentUser?.role !== 'Super Admin') {
     return (
@@ -139,10 +143,6 @@ const DependencyManagementPage = () => {
       (officeDependencies[o] || []).includes(office)
     );
   };
-
-  const suggestedOrder = useMemo(() => {
-    return suggestSigningOrder(offices, officeDependencies);
-  }, [offices, officeDependencies]);
 
   const availableOffices = offices.filter(o => o !== editingOffice && !selectedDependencies.includes(o));
 

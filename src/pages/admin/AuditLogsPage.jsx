@@ -35,17 +35,38 @@ const AuditLogsPage = () => {
 
   const fetchLogs = async () => {
     setLoading(true);
-    let query = supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200);
+    let query = supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(500);
     if (isPersonalLogView) {
       query = query.eq('user_id', currentUser?.id || '');
     }
     const { data, error } = await query;
-    if (!error && data) setLogs(data);
+    if (error) {
+      showToast('Failed to load audit logs: ' + error.message, 'error');
+    } else if (data) {
+      setLogs(data);
+    }
     setLoading(false);
   };
 
   useEffect(() => {
-    fetchLogs();
+    let active = true;
+    const load = async () => {
+      let query = supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(500);
+      if (isPersonalLogView) {
+        query = query.eq('user_id', currentUser?.id || '');
+      }
+      const { data, error } = await query;
+      if (!active) return;
+      if (error) {
+        showToast('Failed to load audit logs: ' + error.message, 'error');
+      } else if (data) {
+        setLogs(data);
+      }
+      setLoading(false);
+    };
+    load();
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser?.id, isPersonalLogView]);
 
   const handleClearLogs = async () => {

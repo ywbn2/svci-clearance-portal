@@ -105,6 +105,7 @@ const ValidatorStudentsPage = () => {
 
   useEffect(() => {
     setCurrentPage(1);
+    setSelectedStudents([]);
   }, [search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters]);
 
   useEffect(() => {
@@ -174,15 +175,11 @@ const ValidatorStudentsPage = () => {
     if (error) {
       showToast(error.message || 'Authorization failed', 'error');
     } else if (data?.success) {
-      setStudents(prev => prev.map(s => {
-        if (s.id === student.id) {
-          const updated = { ...s };
-          if (!updated.requirement_approvals) updated.requirement_approvals = {};
-          updated.requirement_approvals[office] = newStatus;
-          return updated;
-        }
-        return s;
-      }));
+      setStudents(prev => prev.map(s => (
+        s.id === student.id
+          ? { ...s, requirement_approvals: { ...(s.requirement_approvals || {}), [office]: newStatus } }
+          : s
+      )));
       showToast(`${student.name} — Requirements ${newStatus}!`);
       const actionLabel = newStatus === 'Approved' ? 'Approved Requirements' : 'Revoked Requirement Approval';
       if (logAction) logAction(currentUser, actionLabel, `Student: ${student.name} (${student.id}) — Office: ${office} → ${newStatus}`);
@@ -192,17 +189,21 @@ const ValidatorStudentsPage = () => {
   };
 
   const handleBulkAction = async (actionType) => {
-    const enteredKey = await requestSecretKey({ name: `${selectedStudents.length} selected student(s)` });
+    const visibleSelectedIds = filtered.filter(s => selectedStudents.includes(s.id)).map(s => s.id);
+    if (visibleSelectedIds.length === 0) {
+      return showToast('No visible selected students to update.', 'error');
+    }
+    const enteredKey = await requestSecretKey({ name: `${visibleSelectedIds.length} selected student(s)` });
     if (!enteredKey) return;
 
     const actionName = actionType === 'Approved' ? 'approve requirements for' : 'revoke requirement approval for';
-    if (!await showConfirm(`Are you sure you want to ${actionName} ${selectedStudents.length} selected students at once?`)) return;
+    if (!await showConfirm(`Are you sure you want to ${actionName} ${visibleSelectedIds.length} selected students at once?`)) return;
 
     // Use RPC for authorization and bulk update
     const { data, error } = await supabase.rpc('verify_and_validate_bulk_requirements', {
       p_validator_email: currentUser?.email,
       p_validator_id: currentUser?.id,
-      p_student_ids: selectedStudents,
+      p_student_ids: visibleSelectedIds,
       p_entered_key: enteredKey,
       p_office_name: office,
       p_action: actionType
@@ -211,16 +212,14 @@ const ValidatorStudentsPage = () => {
     if (error) {
       showToast(error.message || 'Authorization failed', 'error');
     } else if (data?.success) {
-      setStudents(prev => prev.map(s => {
-        if (!selectedStudents.includes(s.id)) return s;
-        const updated = { ...s };
-        if (!updated.requirement_approvals) updated.requirement_approvals = {};
-        updated.requirement_approvals[office] = actionType;
-        return updated;
-      }));
-      showToast(`Successfully ${actionType === 'Approved' ? 'approved' : 'revoked'} requirements for ${selectedStudents.length} students!`);
+      setStudents(prev => prev.map(s => (
+        visibleSelectedIds.includes(s.id)
+          ? { ...s, requirement_approvals: { ...(s.requirement_approvals || {}), [office]: actionType } }
+          : s
+      )));
+      showToast(`Successfully ${actionType === 'Approved' ? 'approved' : 'revoked'} requirements for ${visibleSelectedIds.length} students!`);
       const bulkActionLabel = actionType === 'Approved' ? 'Bulk Approved Requirements' : 'Bulk Revoked Requirement Approval';
-      if (logAction) logAction(currentUser, bulkActionLabel, `Office: ${office} | ${selectedStudents.length} students updated`);
+      if (logAction) logAction(currentUser, bulkActionLabel, `Office: ${office} | ${visibleSelectedIds.length} students updated`);
       setSelectedStudents([]);
     } else {
       showToast(data?.message || 'Failed to update students', 'error');
@@ -253,13 +252,11 @@ const ValidatorStudentsPage = () => {
     if (error) {
       showToast(error.message || 'Authorization failed', 'error');
     } else if (data?.success) {
-      setStudents(prev => prev.map(s => {
-        if (!toUpdateIds.includes(s.id)) return s;
-        const updated = { ...s };
-        if (!updated.requirement_approvals) updated.requirement_approvals = {};
-        updated.requirement_approvals[office] = 'Approved';
-        return updated;
-      }));
+      setStudents(prev => prev.map(s => (
+        toUpdateIds.includes(s.id)
+          ? { ...s, requirement_approvals: { ...(s.requirement_approvals || {}), [office]: 'Approved' } }
+          : s
+      )));
       showToast(`Approved requirements for ${toUpdateIds.length} students!`);
       if (logAction) logAction(currentUser, 'Bulk Approved All Requirements', `Office: ${office} | Approved ${toUpdateIds.length} students`);
     } else {
@@ -293,13 +290,11 @@ const ValidatorStudentsPage = () => {
     if (error) {
       showToast(error.message || 'Authorization failed', 'error');
     } else if (data?.success) {
-      setStudents(prev => prev.map(s => {
-        if (!toUpdateIds.includes(s.id)) return s;
-        const updated = { ...s };
-        if (!updated.requirement_approvals) updated.requirement_approvals = {};
-        updated.requirement_approvals[office] = 'Pending';
-        return updated;
-      }));
+      setStudents(prev => prev.map(s => (
+        toUpdateIds.includes(s.id)
+          ? { ...s, requirement_approvals: { ...(s.requirement_approvals || {}), [office]: 'Pending' } }
+          : s
+      )));
       showToast(`Revoked requirement approval for ${toUpdateIds.length} students.`, 'error');
       if (logAction) logAction(currentUser, 'Bulk Revoked All Requirements', `Office: ${office} | Revoked ${toUpdateIds.length} students`);
     } else {

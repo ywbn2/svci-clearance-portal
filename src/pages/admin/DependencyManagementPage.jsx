@@ -1,7 +1,7 @@
 import React, { useState, useContext, useMemo } from 'react';
 import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
-import { Card, ModalPortal } from '../../components/Navigation';
+import { Card, FormModal } from '../../components/Navigation';
 import { SettingsIcon, PlusIcon, Trash2Icon, SaveIcon, AlertTriangleIcon, CheckCircleIcon, LockIcon, XIcon } from '../../icons';
 import { validateDependencies, suggestSigningOrder } from '../../utils/dependencyHelpers';
 
@@ -157,9 +157,9 @@ const DependencyManagementPage = () => {
       {/* Tab Navigation */}
       <div className="flex gap-1 border-b dark:border-slate-700">
         {[
-          { id: 'overview', label: '📋 Overview', icon: '📋' },
-          { id: 'signing-order', label: '📊 Signing Order', icon: '📊' },
-          { id: 'manage', label: '⚙️ Manage Dependencies', icon: '⚙️' }
+          { id: 'overview', label: 'Overview', icon: '' },
+          { id: 'signing-order', label: 'Signing Order', icon: '' },
+          { id: 'manage', label: 'Manage Dependencies', icon: '' }
         ].map(tab => (
           <button
             key={tab.id}
@@ -275,7 +275,7 @@ const DependencyManagementPage = () => {
               {/* Help Text */}
               <div className="mt-6 p-3 bg-blue-100 dark:bg-blue-900/30 rounded-lg border border-blue-300 dark:border-blue-700">
                 <p className="text-sm text-blue-800 dark:text-blue-300">
-                  ℹ️ This sequence is automatically calculated based on your dependency rules to ensure proper workflow.
+                  This sequence is automatically calculated based on your dependency rules to ensure proper workflow.
                 </p>
               </div>
             </Card>
@@ -372,8 +372,8 @@ const DependencyManagementPage = () => {
                   }[tier];
 
                   const badgeLabel = {
-                    critical: '🟣 Critical', hard: '🔴 Hard', challenging: '🟠 Challenging',
-                    medium: '🟡 Medium', easy: '🫨 Easy', free: '🟢 Free'
+                    critical: 'Critical', hard: 'Hard', challenging: 'Challenging',
+                    medium: 'Medium', easy: 'Easy', free: 'Free'
                   }[tier];
 
                   return (
@@ -409,46 +409,20 @@ const DependencyManagementPage = () => {
       )}
 
       {/* Editor Modal */}
-      {showEditorModal && editingOffice && (
-        <ModalPortal>
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              zIndex: 9999,
-              background: 'rgba(0,0,0,0.45)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '1rem'
-            }}
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setShowEditorModal(false);
-            }}
-            className="animate-fade-in"
-          >
-            {/* Modal Content */}
-            <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/50 dark:border-slate-800/50 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-              {/* Header Section */}
-              <div className="p-8 border-b dark:border-slate-700">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex-1">
-                    <h2 className="text-2xl font-black text-slate-800 dark:text-white">
-                      Dependencies for <span className="text-blue-600">{editingOffice}</span>
-                    </h2>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">Define which offices must sign before this one</p>
-                  </div>
-                  <button
-                    onClick={() => setShowEditorModal(false)}
-                    className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition flex-shrink-0"
-                  >
-                    <XIcon className="w-6 h-6" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Content Section */}
-              <div className="p-8 space-y-8">
+      <FormModal
+        isOpen={showEditorModal && !!editingOffice}
+        onClose={() => setShowEditorModal(false)}
+        title="Manage Dependencies"
+        subtitle={editingOffice ? `Define which offices must sign before ${editingOffice}.` : 'Configure office signing order.'}
+        icon={LockIcon}
+        size="2xl"
+        scrollable
+        onCancel={() => setShowEditorModal(false)}
+        onConfirm={handleSaveDependencies}
+        confirmText={isSaving ? 'Saving...' : 'Save Dependencies'}
+        loading={isSaving}
+      >
+              <div className="space-y-8 max-h-[55vh] overflow-y-auto pr-1">
                 {/* Current Dependencies */}
                 <div>
                   <h3 className="font-bold text-sm mb-4 text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-2">
@@ -589,33 +563,12 @@ const DependencyManagementPage = () => {
                 {getDownstreamDeps(editingOffice).length > 0 && (
                   <div className="p-4 bg-amber-50 dark:bg-amber-900/20 border-l-4 border-amber-400 rounded-lg">
                     <p className="text-sm text-amber-800 dark:text-amber-300">
-                      <strong>⚠️ Dependencies:</strong> These offices depend on {editingOffice}: <span className="font-bold">{getDownstreamDeps(editingOffice).join(', ')}</span>
+                      <strong>Dependencies:</strong> These offices depend on {editingOffice}: <span className="font-bold">{getDownstreamDeps(editingOffice).join(', ')}</span>
                     </p>
                   </div>
                 )}
               </div>
-
-              {/* Footer Section */}
-              <div className="p-8 border-t dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 flex gap-3">
-                <button
-                  onClick={handleSaveDependencies}
-                  disabled={isSaving}
-                  className="flex-1 px-4 py-3 bg-blue-600 text-white rounded-lg font-bold hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                >
-                  <SaveIcon className="w-5 h-5" />
-                  {isSaving ? 'Saving...' : 'Save Dependencies'}
-                </button>
-                <button
-                  onClick={() => setShowEditorModal(false)}
-                  className="flex-1 px-4 py-3 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white rounded-lg font-bold hover:bg-slate-300 dark:hover:bg-slate-600 transition"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          </div>
-        </ModalPortal>
-      )}
+      </FormModal>
     </div>
   );
 };

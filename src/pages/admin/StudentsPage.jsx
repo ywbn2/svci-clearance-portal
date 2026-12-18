@@ -4,10 +4,10 @@ import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import * as XLSX from 'xlsx';
 import { Card } from '../../components/Navigation';
-import { Modal, ModalPortal } from '../../components/Navigation';
+import { FormModal, ModalFooter } from '../../components/Navigation';
+import { CalendarIcon, FileCheckIcon, UserIcon, AlertTriangleIcon } from '../../icons';
 import { TablePagination } from '../../components/TablePagination';
-import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays, resolveStudentDeptCode, getDeptFilterToggleNext, isOfficeClearedForStudent } from '../../utils/helpers';
-import { buildTestStudents, isTestStudentId, paginateList, TEST_STUDENT_COUNT, TEST_STUDENT_PASSWORD } from '../../utils/seedTestStudents';
+import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays, resolveStudentDeptCode, getDeptFilterToggleNext, isOfficeClearedForStudent, paginateList } from '../../utils/helpers';
 import bcrypt from 'bcryptjs';
 
 const EditDaysModal = ({ student, onClose, onConfirm }) => {
@@ -38,15 +38,23 @@ const EditDaysModal = ({ student, onClose, onConfirm }) => {
   }
 
   return (
-    <ModalPortal>
-      <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.45)' }} className="flex items-center justify-center p-4 animate-fade-in">
-        <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-[0_30px_60px_rgba(0,0,0,0.18)] border border-slate-200/50 dark:border-slate-800/50">
-          <h2 className="text-2xl font-black text-slate-800 dark:text-white mb-1">Edit Remaining Days</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">
-            Adjust <span className="font-bold text-slate-700 dark:text-white">{student.name}</span>'s remaining days.
-          </p>
-          
-          <div className="space-y-4 mb-8">
+    <FormModal
+      isOpen
+      onClose={onClose}
+      title="Edit Days Active"
+      subtitle={`Adjust remaining days for ${student.name}.`}
+      icon={CalendarIcon}
+      footer={
+        <ModalFooter
+          onCancel={onClose}
+          onConfirm={() => onConfirm(student, parseInt(days || 0))}
+          cancelText="Cancel"
+          confirmText="Apply Changes"
+          confirmDisabled={!isValid}
+        />
+      }
+    >
+          <div className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Adjust Days</label>
               <div className="flex items-center gap-3">
@@ -72,20 +80,7 @@ const EditDaysModal = ({ student, onClose, onConfirm }) => {
               </div>
             </div>
           </div>
-
-          <div className="flex gap-4">
-            <button onClick={onClose} className="flex-1 py-4 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-2xl hover:bg-slate-200 transition">Cancel</button>
-            <button 
-              disabled={!isValid}
-              onClick={() => onConfirm(student, parseInt(days || 0))} 
-              className={`flex-1 py-4 text-white font-bold rounded-2xl shadow-xl transition ${isValid ? 'bg-[#092B9C] hover:bg-blue-800' : 'bg-slate-300 dark:bg-slate-700 opacity-50 cursor-not-allowed'}`}
-            >
-              Apply Changes
-            </button>
-          </div>
-        </div>
-      </div>
-    </ModalPortal>
+    </FormModal>
   );
 };
 const isStudentOfficeCleared = (student, office) => {
@@ -173,20 +168,24 @@ const EditClearanceModal = ({ student, offices, onClose, onConfirm }) => {
   };
 
   return (
-    <ModalPortal>
-      <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.60)', transition: 'opacity 0.2s ease' }} className="flex items-start justify-center p-4 py-8 overflow-y-auto animate-fade-in">
-        <div className="w-full max-w-4xl bg-slate-50 dark:bg-[#0a0f1c] p-6 sm:p-8 rounded-[2rem] shadow-[0_30px_60px_rgba(0,0,0,0.3)] border border-slate-200/50 dark:border-slate-800/50 my-auto">
-          
-          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
-            <div>
-              <h2 className="text-3xl font-black text-slate-800 dark:text-white mb-1 flex items-center gap-3">
-                <span className="w-10 h-10 rounded-xl bg-purple-100 dark:bg-purple-900/40 text-purple-600 flex items-center justify-center border border-purple-200 dark:border-purple-800">❖</span>
-                Clearance Editor
-              </h2>
-              <p className="text-slate-500 dark:text-slate-400">
-                Manage signature cards for <span className="font-bold text-slate-700 dark:text-gray-200">{student.name}</span> ({student.id})
-              </p>
-            </div>
+    <FormModal
+      isOpen
+      onClose={onClose}
+      title="Edit Clearance Status"
+      subtitle={`Manage signature cards for ${student.name} (${student.id}).`}
+      icon={FileCheckIcon}
+      size="4xl"
+      scrollable
+      footer={
+        <ModalFooter
+          onCancel={onClose}
+          onConfirm={handleApply}
+          cancelText="Cancel"
+          confirmText="Save Clearance Changes"
+        />
+      }
+    >
+          <div className="flex flex-col md:flex-row justify-end items-stretch md:items-center gap-4">
             <div className="flex gap-2 w-full md:w-auto">
               <button onClick={handleSignAll} className="flex-1 md:flex-none px-4 py-2 bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400 font-bold rounded-xl hover:bg-emerald-200 transition text-sm flex items-center justify-center gap-2">✓ Sign All</button>
               <button onClick={handleRevokeAll} className="flex-1 md:flex-none px-4 py-2 bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-400 font-bold rounded-xl hover:bg-rose-200 transition text-sm flex items-center justify-center gap-2">✕ Revoke All</button>
@@ -227,13 +226,7 @@ const EditClearanceModal = ({ student, offices, onClose, onConfirm }) => {
             {offices.length === 0 && <div className="col-span-full p-12 text-center italic text-slate-400 font-bold border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-3xl">No clearance offices configured in the system.</div>}
           </div>
 
-          <div className="flex gap-4 pt-6 mt-4 border-t border-slate-200 dark:border-slate-800/80">
-            <button onClick={onClose} className="flex-1 py-4 bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold rounded-2xl hover:bg-slate-300 dark:hover:bg-slate-700 transition">Cancel Setup</button>
-            <button onClick={handleApply} className="flex-[2] py-4 bg-[#092B9C] text-white font-black text-lg rounded-2xl shadow-xl hover:bg-blue-800 hover:-translate-y-1 transition-all">Save Clearance Changes</button>
-          </div>
-        </div>
-      </div>
-    </ModalPortal>
+    </FormModal>
   );
 };
 
@@ -245,7 +238,6 @@ const StudentsPage = () => {
   const [activeYearFilters, setActiveYearFilters] = useState([]);
   const [activeDeptFilters, setActiveDeptFilters] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
-  const [isSeeding, setIsSeeding] = useState(false);
   const itemsPerPage = 15;
 
   const getEffectiveOfficesForStudent = (student) => {
@@ -308,7 +300,14 @@ const StudentsPage = () => {
           s.expiration_date || '—'
         ];
         offices.forEach(o => { 
-          row.push(isOfficeClearedForStudent(s.office_clearances, o, resolvedDept) ? 'Signed' : 'Unsigned'); 
+          if (o === 'ROTC/CWTS') {
+            const isFirstYear = (s.yearLevel || '').trim().toLowerCase().includes('1st') || (s.yearLevel || '').trim() === '1';
+            if (!isFirstYear) {
+              row.push('N/A');
+              return;
+            }
+          }
+          row.push(isOfficeClearedForStudent(s.office_clearances, o, resolvedDept) ? 'Signed' : 'Unsigned');
         });
         return row;
       });
@@ -359,60 +358,11 @@ const StudentsPage = () => {
     setActiveCourseFilters(next.activeCourseFilters);
   };
 
-  const handleSeedTestStudents = async () => {
-    if (!await showConfirm(
-      `Create ${TEST_STUDENT_COUNT} test students (TEST-0001 … TEST-${String(TEST_STUDENT_COUNT).padStart(4, '0')})?\n\nPassword for all: ${TEST_STUDENT_PASSWORD}`,
-      'Generate Test Students',
-      false
-    )) return;
 
-    setIsSeeding(true);
-    try {
-      const existingIds = new Set(students.map(s => s.id));
-      const passwordHash = bcrypt.hashSync(TEST_STUDENT_PASSWORD, 10);
-      const toInsert = buildTestStudents(passwordHash, existingIds);
-      if (toInsert.length === 0) {
-        return showToast('All test students already exist.', 'success');
-      }
-
-      const chunkSize = 25;
-      const inserted = [];
-      for (let i = 0; i < toInsert.length; i += chunkSize) {
-        const chunk = toInsert.slice(i, i + chunkSize);
-        const { error } = await supabase.from('students').insert(chunk);
-        if (error) throw new Error(error.message);
-        inserted.push(...chunk);
-      }
-
-      setStudents(prev => [...prev, ...inserted].sort((a, b) => (a.lastname || '').localeCompare(b.lastname || '')));
-      showToast(`Created ${inserted.length} test student(s). Login: TEST-0001 / ${TEST_STUDENT_PASSWORD}`, 'success');
-      if (logAction) logAction(currentUser, 'Seeded Test Students', `Created ${inserted.length} placeholder student records`);
-    } catch (err) {
-      showToast(`Seed failed: ${err.message}`, 'error');
-    } finally {
-      setIsSeeding(false);
-    }
-  };
-
-  const handleRemoveTestStudents = async () => {
-    const testIds = students.filter(s => isTestStudentId(s.id)).map(s => s.id);
-    if (testIds.length === 0) return showToast('No test students found.', 'error');
-    if (!await showConfirm(`Delete ${testIds.length} test student(s) (IDs starting with TEST-)?`, 'Remove Test Students', true)) return;
-
-    const rollback = [...students];
-    setStudents(students.filter(s => !isTestStudentId(s.id)));
-    const { error } = await supabase.from('students').delete().in('id', testIds);
-    if (error) {
-      setStudents(rollback);
-      return showToast(error.message, 'error');
-    }
-    showToast(`Removed ${testIds.length} test student(s).`, 'success');
-    if (logAction) logAction(currentUser, 'Removed Test Students', `Deleted ${testIds.length} TEST-* records`);
-  };
 
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({
-    id: '', firstname: '', middlename: '', lastname: '', dob: '', gender: '', yearLevel: '', course: '', email: '', password: ''
+    id: '', firstname: '', middlename: '', lastname: '', gender: '', yearLevel: '', course: '', email: '', password: ''
   });
 
   const getDepartmentForCourse = (selectedCourse) => {
@@ -428,7 +378,6 @@ const StudentsPage = () => {
         firstname: student.firstname || '',
         middlename: student.middlename || '',
         lastname: student.lastname || '',
-        dob: student.dob || '',
         gender: student.gender || '',
         yearLevel: student.yearLevel || '',
         course: student.course || '',
@@ -437,7 +386,7 @@ const StudentsPage = () => {
       });
     } else {
       setEditingId(null);
-      setFormData({ id: '', firstname: '', middlename: '', lastname: '', dob: '', gender: '', yearLevel: '', course: '', email: '', password: '' });
+      setFormData({ id: '', firstname: '', middlename: '', lastname: '', gender: '', yearLevel: '', course: '', email: '', password: '' });
     }
     setShowModal(true);
   };
@@ -464,7 +413,6 @@ const StudentsPage = () => {
       firstname: formData.firstname.trim(),
       middlename: (formData.middlename || '').trim() || null,
       lastname: formData.lastname.trim(),
-      dob: formData.dob || null,
       gender: formData.gender || null,
       yearLevel: formData.yearLevel || null,
       course: formData.course,
@@ -613,68 +561,16 @@ const StudentsPage = () => {
     showToast(`Clearance updated for ${student.name}!`);
     logAction(currentUser, 'Edited Clearance', `Superadmin manually updated clearance map for ${student.name}`);
   };
-  const needsDeptRepair = (s) => {
-    const rawDept = (s.dept || '').trim();
-    if (!rawDept || rawDept === 'Unassigned' || rawDept.toLowerCase() === 'undefined') {
-      return Boolean(getDepartmentForCourse(s.course) && getDepartmentForCourse(s.course) !== 'Unassigned');
-    }
-    const isKnownCode = departments.some(d => (d.code || '').trim().toLowerCase() === rawDept.toLowerCase());
-    return !isKnownCode && departments.some(d => (d.name || '').trim().toLowerCase() === rawDept.toLowerCase());
-  };
 
-  const handleRepairDepartments = async () => {
-    const toRepair = students.filter(needsDeptRepair);
-
-    if (toRepair.length === 0) return showToast("No students require department repair.", "success");
-
-    if (!await showConfirm(`This will repair ${toRepair.length} student records by mapping their department to the official code. Proceed?`, "Bulk Data Repair", false)) return;
-
-    let successCount = 0;
-    const repairedMap = new Map();
-    const nameToCode = {};
-    departments.forEach(d => { 
-      if (d.name) nameToCode[d.name.trim().toLowerCase()] = d.code; 
-    });
-
-    for (const s of toRepair) {
-      const code = nameToCode[(s.dept || '').trim().toLowerCase()] || getDepartmentForCourse(s.course);
-      if (code && code !== 'Unassigned') {
-        const { error } = await supabase.from('students').update({ dept: code }).eq('id', s.id);
-        if (!error) {
-          successCount++;
-          repairedMap.set(s.id, code);
-        }
-      }
-    }
-
-    if (repairedMap.size > 0) {
-      setStudents(prev => prev.map(s => (repairedMap.has(s.id) ? { ...s, dept: repairedMap.get(s.id) } : s)));
-    }
-
-    showToast(`Successfully repaired ${successCount} out of ${toRepair.length} student records.`, "success");
-    logAction(currentUser, 'Data Repair', `Repaired department codes for ${successCount} students.`);
-  };
 
   return (
     <Card className="min-h-full h-fit relative">
       <div className="flex justify-between items-center mb-6 flex-wrap gap-3">
         <h2 className="text-2xl font-black text-slate-800 dark:text-white">Student Masterlist</h2>
         <div className="flex items-center gap-2 flex-wrap">
-          {students.some(needsDeptRepair) && (
-            <button onClick={handleRepairDepartments} className="bg-amber-100 text-amber-700 px-4 py-2 rounded-lg font-bold hover:bg-amber-200 transition shadow-sm flex items-center gap-2 text-sm border border-amber-200">
-              🛠 Repair Data
-            </button>
-          )}
-          <button onClick={handleSeedTestStudents} disabled={isSeeding} className="bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300 px-4 py-2 rounded-lg font-bold hover:bg-violet-200 transition shadow-sm flex items-center gap-2 text-sm border border-violet-200 dark:border-violet-800 disabled:opacity-50">
-            {isSeeding ? 'Generating…' : '+ 100 Test Students'}
-          </button>
-          {students.some(s => isTestStudentId(s.id)) && (
-            <button onClick={handleRemoveTestStudents} className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 px-4 py-2 rounded-lg font-bold hover:bg-slate-200 dark:hover:bg-slate-700 transition shadow-sm text-sm border border-slate-200 dark:border-slate-700">
-              Remove Test Data
-            </button>
-          )}
+
           <button onClick={exportToExcel} className="bg-emerald-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-emerald-700 transition shadow-md flex items-center gap-2 text-sm">
-            📊 Export Excel
+            Export Excel
           </button>
           <button onClick={() => handleOpenModal()} className="bg-[#092B9C] text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-md">+ Add Student</button>
         </div>
@@ -765,10 +661,14 @@ const StudentsPage = () => {
                    {(() => {
                      // Build per-student effective offices (global + dept-scoped)
                       const resolvedDept = resolveStudentDeptCode(student, departments);
-                      const allOff = getEffectiveOfficesForStudent(student);
+                      let allOff = getEffectiveOfficesForStudent(student);
+                      const isFirstYear = (student.yearLevel || '').trim().toLowerCase().includes('1st') || (student.yearLevel || '').trim() === '1';
+                      if (!isFirstYear) {
+                        allOff = allOff.filter(o => o !== 'ROTC/CWTS');
+                      }
                       const signedCount = allOff.filter(o => isOfficeClearedForStudent(student.office_clearances, o, resolvedDept)).length;
-                     const total = allOff.length;
-                     const percentage = total === 0 ? 0 : Math.round((signedCount / total) * 100);
+                      const total = allOff.length;
+                      const percentage = total === 0 ? 0 : Math.round((signedCount / total) * 100);
                      const colorClass = percentage === 100 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400' : percentage >= 50 ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-400' : 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-400';
                      const barColor = percentage === 100 ? 'bg-emerald-500' : percentage >= 50 ? 'bg-amber-500' : 'bg-rose-500';
                      return (
@@ -793,7 +693,7 @@ const StudentsPage = () => {
                    const rem = getRemainingDays(student.expiration_date);
                    if (rem === null) return <span className="text-slate-400 text-sm">—</span>;
                    if (rem <= 0) return <span className="text-sm font-black text-rose-600">Expired</span>;
-                   if (rem <= 7) return <span className="text-sm font-black text-amber-600 animate-pulse">⚠ {rem}d left</span>;
+                   if (rem <= 7) return <span className="text-sm font-black text-amber-600 animate-pulse flex items-center gap-1"><AlertTriangleIcon className="w-3.5 h-3.5 shrink-0" /> {rem}d left</span>;
                    return <span className="text-sm font-bold text-slate-600 dark:text-slate-400">{rem} days</span>;
                  })()}</td>
                  <td className="p-4">
@@ -842,18 +742,26 @@ const StudentsPage = () => {
       />
 
       {clearanceModal && (() => {
-        const effectiveOffices = getEffectiveOfficesForStudent(clearanceModal);
+        let effectiveOffices = getEffectiveOfficesForStudent(clearanceModal);
+        const isFirstYear = (clearanceModal.yearLevel || '').trim().toLowerCase().includes('1st') || (clearanceModal.yearLevel || '').trim() === '1';
+        if (!isFirstYear) {
+          effectiveOffices = effectiveOffices.filter(o => o !== 'ROTC/CWTS');
+        }
         return <EditClearanceModal student={clearanceModal} offices={effectiveOffices} onClose={() => setClearanceModal(null)} onConfirm={handleConfirmClearance} />;
       })()}
 
-      {showModal && (
-        <ModalPortal>
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.30)', transition: 'opacity 0.2s ease', overflowY: 'auto' }} className="flex items-start sm:items-center justify-center p-4 py-6 animate-fade-in">
-          <div className="w-full max-w-2xl bg-white dark:bg-slate-900 p-5 sm:p-8 rounded-[2rem] shadow-[0_30px_60px_rgba(0,0,0,0.12)] border border-slate-200/50 dark:border-slate-800/50 my-auto">
-            <h2 className="text-2xl font-black mb-2 text-slate-800 dark:text-white">{editingId ? 'Edit Student Account' : 'Add New Student Account'}</h2>
-            <p className="text-slate-600 dark:text-slate-300 mb-6">Modify demographic data, login credentials, or official status.</p>
-            
-            <div className="flex flex-col gap-6 mb-8 text-slate-800 dark:text-slate-200">
+      <FormModal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title={editingId ? 'Edit Student Account' : 'Add Student'}
+        subtitle="Modify demographic data, login credentials, or official status."
+        icon={UserIcon}
+        size="2xl"
+        onCancel={() => setShowModal(false)}
+        onConfirm={handleSave}
+        confirmText={editingId ? 'Save Changes' : 'Create Account'}
+      >
+            <div className="flex flex-col gap-6 text-slate-800 dark:text-slate-200 max-h-[55vh] overflow-y-auto pr-1">
               
               {/* Identity Group */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 dark:bg-slate-800/40 p-5 rounded-2xl border border-slate-200 dark:border-slate-700/50">
@@ -878,11 +786,7 @@ const StudentsPage = () => {
               </div>
 
               {/* Demographics Group */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-black uppercase text-slate-500 mb-1.5">Date of Birth</label>
-                  <input type="date" value={formData.dob} onChange={e => setFormData({ ...formData, dob: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-[#092B9C] focus:ring-1 focus:ring-[#092B9C] transition shadow-sm font-medium" />
-                </div>
+              <div className="grid grid-cols-1 gap-4">
                 <div>
                   <label className="block text-xs font-black uppercase text-slate-500 mb-1.5">Gender</label>
                   <select value={formData.gender} onChange={e => setFormData({ ...formData, gender: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-[#092B9C] focus:ring-1 focus:ring-[#092B9C] transition shadow-sm font-medium">
@@ -922,15 +826,7 @@ const StudentsPage = () => {
               </div>
 
             </div>
-            
-            <div className="flex gap-4">
-              <button onClick={() => setShowModal(false)} className="flex-1 py-3 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-600 transition">Cancel</button>
-              <button onClick={handleSave} className="flex-1 py-3 bg-[#092B9C] text-white font-bold rounded-xl shadow-md hover:bg-blue-800 transition">{editingId ? 'Save Changes' : 'Create Account'}</button>
-            </div>
-          </div>
-        </div>
-        </ModalPortal>
-      )}
+      </FormModal>
 
       {/* Edit Days Modal */}
       {extendModal && (

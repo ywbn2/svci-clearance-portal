@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
-import { Modal, ModalPortal } from '../../components/Navigation';
+import { FormModal } from '../../components/Navigation';
+import { BookIcon } from '../../icons';
 
 const CoursesPage = () => {
   const { courses, setCourses, departments, setDepartments, students, setStudents, showToast, showConfirm, logAction, currentUser } = useContext(AppContext);
@@ -139,13 +140,18 @@ const CoursesPage = () => {
         </div>
       )}
 
-      {showModal && (
-        <ModalPortal>
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.30)', transition: 'opacity 0.2s ease', overflowY: 'auto' }} className="flex items-start sm:items-center justify-center p-4 py-6 animate-fade-in">
-          <div className="w-full max-w-2xl bg-white dark:bg-slate-900 p-8 rounded-[2rem] shadow-[0_30px_60px_rgba(0,0,0,0.12)] border border-slate-200/50 dark:border-slate-800/50 transform transition-opacity duration-200 ease-in-out">
-            <h2 className="text-xl font-black mb-4 text-slate-800 dark:text-white">{editingCourseId ? `Edit Course` : 'Add Course'}</h2>
-            
-            <div className="space-y-4 mb-6">
+      <FormModal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title={editingCourseId ? 'Edit Course' : 'Add Course'}
+        subtitle="Configure course code and full name."
+        icon={BookIcon}
+        size="2xl"
+        onCancel={() => setShowModal(false)}
+        onConfirm={handleSave}
+        confirmText="Save"
+      >
+            <div className="space-y-4">
               <div>
                 <label className="block text-xs font-black uppercase text-slate-500 mb-1.5">Short Code</label>
                 <input type="text" placeholder="e.g. BSCS, BSED" value={courseCode} onChange={e => setCourseCode(e.target.value)} autoFocus className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
@@ -155,14 +161,7 @@ const CoursesPage = () => {
                 <input type="text" placeholder="e.g. Bachelor of Science in Computer Science" value={courseName} onChange={e => setCourseName(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSave()} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
               </div>
             </div>
-            <div className="flex gap-4">
-              <button onClick={() => setShowModal(false)} className="flex-1 py-3 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-600 transition">Cancel</button>
-              <button onClick={handleSave} className="flex-1 py-3 bg-[#092B9C] text-white font-bold rounded-xl shadow-md hover:bg-blue-800 transition">Save</button>
-            </div>
-          </div>
-        </div>
-        </ModalPortal>
-      )}
+      </FormModal>
     </div>
   );
 };

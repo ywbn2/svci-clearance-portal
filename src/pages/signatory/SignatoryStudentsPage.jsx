@@ -1,17 +1,16 @@
 import React, { useState, useContext, useMemo, useEffect } from 'react';
 import { supabase } from '../../supabaseClient';
-import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon, LockIcon, KeyIcon, DownloadIcon, StudentsIcon, ClockIcon, EyeIcon, EyeOffIcon } from '../../icons';
+import bcrypt from 'bcryptjs';
+import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon, LockIcon, DownloadIcon, StudentsIcon, ClockIcon, ShieldIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import * as XLSX from 'xlsx';
-import { Card } from '../../components/Navigation';
-import { Modal, ModalPortal } from '../../components/Navigation';
+import { Card, SecretKeyModal } from '../../components/Navigation';
 import { TablePagination } from '../../components/TablePagination';
-import { paginateList } from '../../utils/seedTestStudents';
-import { resolveStudentDeptCode, getDeptFilterToggleNext } from '../../utils/helpers';
+import { resolveStudentDeptCode, getDeptFilterToggleNext, paginateList } from '../../utils/helpers';
 
 
 const SignatoryStudentsPage = () => {
-  const { students, setStudents, currentUser, showToast, showConfirm, logAction, courses, departments, yearLevels, signingEnabled, validators: contextValidators, officeDependencies, isOfficeLocked } = useContext(AppContext);
+  const { students, setStudents, currentUser, showToast, showConfirm, logAction, courses, departments, yearLevels, signingEnabled, validators: contextValidators, officeDependencies, isOfficeLocked, signatories } = useContext(AppContext);
   const [search, setSearch] = useState('');
   const [selectedStudents, setSelectedStudents] = useState([]);
   
@@ -51,7 +50,7 @@ const SignatoryStudentsPage = () => {
   // Filter students visible to this signatory.
   // Primary match: s.dept stores the department CODE (e.g. "CSD") — compare directly with userDeptCode.
   // s.department is ignored: it contains the string "undefined" due to a legacy data bug.
-  const visibleStudents = isDeptSpecific
+  let visibleStudents = isDeptSpecific
     ? students.filter(s => {
         const studentDept = (s.dept || '').trim().toLowerCase();
         // Primary: direct dept code match
@@ -63,6 +62,13 @@ const SignatoryStudentsPage = () => {
         return false;
       })
     : students;
+
+  if (currentUser?.office === 'ROTC/CWTS') {
+    visibleStudents = visibleStudents.filter(s => {
+      const isFirstYear = (s.yearLevel || '').trim().toLowerCase().includes('1st') || (s.yearLevel || '').trim() === '1';
+      return isFirstYear;
+    });
+  }
 
   // The key the RPC actually writes to in office_clearances.
   // For dept-scoped signatories (have dept_code), the RPC uses "DEPTCODE OfficeName" (e.g. "CSD Department Dean").
@@ -117,7 +123,7 @@ const SignatoryStudentsPage = () => {
     return false;
   });
 
-  // Helper: check if validator has approved this student for this office
+  // Helper: check if validator has approved this student for this office (or overridden)
   const isValidatorApproved = (student) => {
     if (!officeHasValidator) return true; // No validator assigned → treat as always approved
     const approvals = student.requirement_approvals || {};
@@ -145,6 +151,24 @@ const SignatoryStudentsPage = () => {
   const isStudentLockedForOffice = (student) => {
     const deptCode = resolveStudentDeptCode(student, departments);
     return isOfficeLocked(currentUser?.office, student.office_clearances, deptCode);
+  };
+
+  // Helper: check if validator approval was specifically overridden by a signatory
+  const isValidatorOverridden = (student) => {
+    if (!officeHasValidator) return false;
+    const approvals = student.requirement_approvals || {};
+    const matchingValidator = (validatorsList || []).find(v => {
+      const vOffice = normalizeOfficeName(v.office);
+      const vDept = (v.dept_code || '').trim().toUpperCase();
+      if (vOffice !== currentUserOffice) return false;
+      if (currentUserDeptCode && vDept) return vDept === currentUserDeptCode;
+      if (!currentUserDeptCode && !vDept) return true;
+      return false;
+    });
+    if (matchingValidator) {
+      return approvals[matchingValidator.office + '_overridden'] === true;
+    }
+    return approvals[currentUserOffice + '_overridden'] === true || approvals[currentUser?.office + '_overridden'] === true;
   };
 
   const filtered = useMemo(() => {
@@ -510,6 +534,274 @@ const SignatoryStudentsPage = () => {
     }
   };
 
+  // ── Validation Override ──
+  // Allows a signatory to bypass the validator step when the validator is unavailable.
+  // Requires the signatory's own secret key for identity verification, and logs the
+  // override permanently in the audit trail.
+  const handleValidationOverride = async (student) => {
+    const office = currentUser?.office;
+
+    // Find the validator assigned to this signatory's office
+    const matchingValidator = (validatorsList || []).find(v => {
+      const vOffice = normalizeOfficeName(v.office);
+      const vDept = (v.dept_code || '').trim().toUpperCase();
+      if (vOffice !== currentUserOffice) return false;
+      if (currentUserDeptCode && vDept) return vDept === currentUserDeptCode;
+      if (!currentUserDeptCode && !vDept) return true;
+      return false;
+    });
+
+    if (!matchingValidator) {
+      return showToast('Could not locate the assigned validator for this office.', 'error');
+    }
+
+    const validatorOfficeKey = matchingValidator.office;
+    const studentName = student.name || `${student.firstname || ''} ${student.lastname || ''}`.trim();
+
+    // Require the signatory's own secret key to confirm identity
+    const enteredKey = await requestSecretKey(student);
+    if (!enteredKey) return;
+
+    // Look up the signatory's hashed secret key from context (signatories array)
+    const sigRecord = signatories.find(s => s.id === currentUser?.id);
+    if (!sigRecord || !sigRecord.secret_key) {
+      return showToast('Could not verify your credentials. Contact an administrator.', 'error');
+    }
+    if (!bcrypt.compareSync(enteredKey, sigRecord.secret_key)) {
+      return showToast('Incorrect secret key. The override was NOT applied.', 'error');
+    }
+
+    // Write the override directly to the student's requirement_approvals
+    const updatedApprovals = {
+      ...(student.requirement_approvals || {}),
+      [validatorOfficeKey]: 'Approved',
+      [validatorOfficeKey + '_overridden']: true,
+    };
+
+    const { error } = await supabase
+      .from('students')
+      .update({ requirement_approvals: updatedApprovals })
+      .eq('id', student.id);
+
+    if (error) {
+      return showToast(`Override failed: ${error.message}`, 'error');
+    }
+
+    // Update local state immediately so UI reflects the change
+    setStudents(prev => prev.map(s =>
+      s.id === student.id
+        ? { ...s, requirement_approvals: updatedApprovals }
+        : s
+    ));
+
+    showToast(`Validation overridden for ${studentName}. Clearance approval is now available.`);
+
+    // Permanent audit log entry — includes ISO timestamp for traceability
+    const overrideTimestamp = new Date().toISOString();
+    if (logAction) {
+      logAction(
+        currentUser,
+        'Validation Override',
+        `Signatory "${currentUser?.name || currentUser?.email}" overrode validator approval — Student: ${studentName} (${student.id}) | Office: ${office} | Validator Office: ${validatorOfficeKey} | Overridden at: ${overrideTimestamp}`
+      );
+    }
+  };
+
+  // ── Bulk Validation Override ──
+  // Allows a signatory to bypass the validator step for multiple selected students.
+  const handleBulkValidationOverride = async () => {
+    const office = currentUser?.office;
+
+    // Find the validator assigned to this signatory's office
+    const matchingValidator = (validatorsList || []).find(v => {
+      const vOffice = normalizeOfficeName(v.office);
+      const vDept = (v.dept_code || '').trim().toUpperCase();
+      if (vOffice !== currentUserOffice) return false;
+      if (currentUserDeptCode && vDept) return vDept === currentUserDeptCode;
+      if (!currentUserDeptCode && !vDept) return true;
+      return false;
+    });
+
+    if (!matchingValidator) {
+      return showToast('Could not locate the assigned validator for this office.', 'error');
+    }
+
+    const validatorOfficeKey = matchingValidator.office;
+
+    // Filter selected students to only find those that need validation override:
+    // - has a validator
+    // - validator has NOT approved yet
+    // - student has NOT been cleared yet
+    const targetStudents = filtered.filter(s => 
+      selectedStudents.includes(s.id) &&
+      !isValidatorApproved(s) &&
+      getCurrentClearanceStatus(s) !== 'Cleared'
+    );
+
+    if (targetStudents.length === 0) {
+      return showToast('No selected students require validator override.', 'error');
+    }
+
+    // Require the signatory's own secret key to confirm identity
+    const enteredKey = await requestSecretKey({ name: `${targetStudents.length} selected student(s)`, office_clearances: {} });
+    if (!enteredKey) return;
+
+    // Look up the signatory's hashed secret key from context (signatories array)
+    const sigRecord = signatories.find(s => s.id === currentUser?.id);
+    if (!sigRecord || !sigRecord.secret_key) {
+      return showToast('Could not verify your credentials. Contact an administrator.', 'error');
+    }
+    if (!bcrypt.compareSync(enteredKey, sigRecord.secret_key)) {
+      return showToast('Incorrect secret key. The override was NOT applied.', 'error');
+    }
+
+    // Run updates concurrently for all target students
+    try {
+      const overrideTimestamp = new Date().toISOString();
+      const updates = targetStudents.map(async (student) => {
+        const studentName = student.name || `${student.firstname || ''} ${student.lastname || ''}`.trim();
+        const updatedApprovals = {
+          ...(student.requirement_approvals || {}),
+          [validatorOfficeKey]: 'Approved',
+          [validatorOfficeKey + '_overridden']: true,
+        };
+
+        const { error } = await supabase
+          .from('students')
+          .update({ requirement_approvals: updatedApprovals })
+          .eq('id', student.id);
+
+        if (error) {
+          throw new Error(`Failed to override student ${studentName}: ${error.message}`);
+        }
+
+        return { id: student.id, approvals: updatedApprovals, name: studentName };
+      });
+
+      const results = await Promise.all(updates);
+
+      // Update local state immediately so UI reflects the changes
+      setStudents(prev => prev.map(s => {
+        const match = results.find(r => r.id === s.id);
+        return match ? { ...s, requirement_approvals: match.approvals } : s;
+      }));
+
+      // Log audit trail for each overridden student
+      if (logAction) {
+        results.forEach(res => {
+          logAction(
+            currentUser,
+            'Validation Override',
+            `Signatory "${currentUser?.name || currentUser?.email}" overrode validator approval (Bulk) — Student: ${res.name} (${res.id}) | Office: ${office} | Validator Office: ${validatorOfficeKey} | Overridden at: ${overrideTimestamp}`
+          );
+        });
+      }
+
+      showToast(`Validation overridden successfully for ${results.length} student(s).`);
+      setSelectedStudents([]);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  // ── Revoke Validation Override ──
+  // Reverts the validator's approval status back to 'Pending' if it was previously overridden.
+  // Also automatically revokes the signatory's clearance if already approved/signed.
+  const handleRevokeValidationOverride = async (student) => {
+    const office = currentUser?.office;
+
+    // Find the validator assigned to this signatory's office
+    const matchingValidator = (validatorsList || []).find(v => {
+      const vOffice = normalizeOfficeName(v.office);
+      const vDept = (v.dept_code || '').trim().toUpperCase();
+      if (vOffice !== currentUserOffice) return false;
+      if (currentUserDeptCode && vDept) return vDept === currentUserDeptCode;
+      if (!currentUserDeptCode && !vDept) return true;
+      return false;
+    });
+
+    if (!matchingValidator) {
+      return showToast('Could not locate the assigned validator for this office.', 'error');
+    }
+
+    const validatorOfficeKey = matchingValidator.office;
+    const studentName = student.name || `${student.firstname || ''} ${student.lastname || ''}`.trim();
+    const isSigned = getCurrentClearanceStatus(student) === 'Cleared';
+
+    const overridden = isValidatorOverridden(student);
+    const actionLabel = overridden ? 'validation override' : 'validator validation';
+    const confirmTitle = overridden ? 'Confirm Revoke Validation Override' : 'Confirm Revoke Validator Validation';
+
+    // Confirm intent with the user
+    const confirmMessage = isSigned
+      ? `Are you sure you want to revoke the ${actionLabel} for ${studentName}? This will also automatically revoke their approved clearance for ${office}.`
+      : `Are you sure you want to revoke the ${actionLabel} for ${studentName}?`;
+
+    const confirmed = await showConfirm(
+      confirmMessage,
+      confirmTitle,
+      true
+    );
+    if (!confirmed) return;
+
+    // Require the signatory's own secret key to confirm identity
+    const enteredKey = await requestSecretKey(student);
+    if (!enteredKey) return;
+
+    // Look up the signatory's hashed secret key from context
+    const sigRecord = signatories.find(s => s.id === currentUser?.id);
+    if (!sigRecord || !sigRecord.secret_key) {
+      return showToast('Could not verify your credentials. Contact an administrator.', 'error');
+    }
+    if (!bcrypt.compareSync(enteredKey, sigRecord.secret_key)) {
+      return showToast('Incorrect secret key. The override was NOT revoked.', 'error');
+    }
+
+    // Prepare updates
+    const updatedApprovals = {
+      ...(student.requirement_approvals || {}),
+      [validatorOfficeKey]: 'Pending',
+    };
+    delete updatedApprovals[validatorOfficeKey + '_overridden'];
+
+    const updates = { requirement_approvals: updatedApprovals };
+
+    if (isSigned) {
+      updates.office_clearances = {
+        ...(student.office_clearances || {}),
+        [effectiveOfficeKey]: 'Pending',
+      };
+    }
+
+    const { error } = await supabase
+      .from('students')
+      .update(updates)
+      .eq('id', student.id);
+
+    if (error) {
+      return showToast(`Failed to revoke override: ${error.message}`, 'error');
+    }
+
+    // Update local state immediately
+    setStudents(prev => prev.map(s =>
+      s.id === student.id
+        ? { ...s, requirement_approvals: updatedApprovals, office_clearances: updates.office_clearances || s.office_clearances }
+        : s
+    ));
+
+    showToast(`${overridden ? 'Validation override' : 'Validator validation'} revoked for ${studentName}.`);
+
+    // Log the revocation in audit trail
+    const revokeTimestamp = new Date().toISOString();
+    if (logAction) {
+      logAction(
+        currentUser,
+        overridden ? 'Revoke Validation Override' : 'Revoke Validator Validation',
+        `Signatory "${currentUser?.name || currentUser?.email}" revoked ${overridden ? 'validator override' : 'standard validator validation'} — Student: ${studentName} (${student.id}) | Office: ${office} | Validator Office: ${validatorOfficeKey} | Automatically Revoked Clearance: ${isSigned ? 'Yes' : 'No'} | Revoked at: ${revokeTimestamp}`
+      );
+    }
+  };
+
   return (
     <div className="space-y-8 animate-fade-in">
       <div className="flex flex-col md:flex-row md:justify-between md:items-end gap-4 mb-6">
@@ -637,6 +929,14 @@ const SignatoryStudentsPage = () => {
               <button onClick={() => setSelectedStudents([])} className="flex-1 md:flex-none px-6 py-2.5 rounded-xl font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600 transition">Clear All</button>
               {signingEnabled ? (
                 <>
+                  {officeHasValidator && (
+                    <button
+                      onClick={handleBulkValidationOverride}
+                      className="flex-1 md:flex-none px-6 py-2.5 rounded-xl font-bold bg-violet-600 text-white shadow-md hover:bg-violet-700 transition flex items-center justify-center gap-2"
+                    >
+                      <ShieldIcon className="w-5 h-5"/> Override Selected
+                    </button>
+                  )}
                   <button onClick={() => handleBulkAction('Cleared')} className="flex-1 md:flex-none px-6 py-2.5 rounded-xl font-bold bg-emerald-500 text-white shadow-md hover:bg-emerald-600 transition flex items-center justify-center gap-2"><CheckCircleIcon className="w-5 h-5"/> Approve All Selected</button>
                   <button onClick={() => handleBulkAction('Pending')} className="flex-1 md:flex-none px-6 py-2.5 rounded-xl font-bold bg-rose-500 text-white shadow-md hover:bg-rose-600 transition flex items-center justify-center gap-2"><XCircleIcon className="w-5 h-5"/> Remove All Approvals</button>
                 </>
@@ -687,11 +987,20 @@ const SignatoryStudentsPage = () => {
                     <td className="p-4 text-slate-600 dark:text-slate-400">{resolveStudentDeptCode(s, departments) || '—'}</td>
                     <td className="p-4 text-slate-500 text-xs font-bold">{s.yearLevel || 'N/A'}</td>
                     {officeHasValidator && <td className="p-4">{(() => {
-                      const validatorApproved = isValidatorApproved(s);
+                      const overridden = isValidatorOverridden(s);
+                      const approved = isValidatorApproved(s);
+                      if (overridden) {
+                        return (
+                          <span className="px-2 py-1 rounded text-xs font-black uppercase inline-flex items-center gap-1 bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-400 border border-violet-200 dark:border-violet-800/50">
+                            <ShieldIcon className="w-3 h-3" />
+                            Overridden
+                          </span>
+                        );
+                      }
                       return (
-                        <span className={`px-2 py-1 rounded text-xs font-black uppercase inline-flex items-center gap-1 ${validatorApproved ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' : 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400'}`}>
-                          {validatorApproved ? <CheckCircleIcon className="w-3 h-3" /> : <AlertTriangleIcon className="w-3 h-3" />}
-                          {validatorApproved ? 'Approved' : 'Pending'}
+                        <span className={`px-2 py-1 rounded text-xs font-black uppercase inline-flex items-center gap-1 ${approved ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/50' : 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400 border border-amber-200 dark:border-amber-800/50'}`}>
+                          {approved ? <CheckCircleIcon className="w-3 h-3" /> : <AlertTriangleIcon className="w-3 h-3" />}
+                          {approved ? 'Approved' : 'Pending'}
                         </span>
                       );
                     })()}</td>}
@@ -709,6 +1018,7 @@ const SignatoryStudentsPage = () => {
                         const isSigned = getCurrentClearanceStatus(s) === 'Cleared';
                         const validatorApproved = isValidatorApproved(s);
                         const lockedByDeps = !isSigned && isStudentLockedForOffice(s);
+                        const overridden = isValidatorOverridden(s);
                         if (!signingEnabled) {
                           return (
                             <button
@@ -733,10 +1043,52 @@ const SignatoryStudentsPage = () => {
                         }
                         if (officeHasValidator && !validatorApproved && !isSigned) {
                           return (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                              <AlertTriangleIcon className="w-3.5 h-3.5 shrink-0" />
-                              Await Validator
-                            </span>
+                            <div className="flex flex-row flex-wrap items-center justify-center gap-1.5">
+                              <button
+                                id={`validation-override-${s.id}`}
+                                onClick={() => handleValidationOverride(s)}
+                                title="Override validator approval (use when validator is unavailable)"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20 hover:bg-violet-500/20 dark:hover:bg-violet-500/25 transition"
+                              >
+                                <ShieldIcon className="w-3.5 h-3.5 shrink-0" />
+                                Override
+                              </button>
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                                <AlertTriangleIcon className="w-3.5 h-3.5 shrink-0" />
+                                Await Validator
+                              </span>
+                            </div>
+                          );
+                        }
+                        if (officeHasValidator && validatorApproved) {
+                          return (
+                            <div className="flex flex-row flex-wrap items-center justify-center gap-1.5">
+                              <button
+                                onClick={() => handleRevokeValidationOverride(s)}
+                                title={overridden ? "Revoke validation override (will also remove clearance approval if signed)" : "Revoke validator approval (will also remove clearance approval if signed)"}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 dark:hover:bg-amber-500/25 transition"
+                              >
+                                <XCircleIcon className="w-3.5 h-3.5 shrink-0" />
+                                {overridden ? 'Revoke Override' : 'Revoke Validation'}
+                              </button>
+                              {isSigned ? (
+                                <button
+                                  onClick={() => toggleClearance(s)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 hover:bg-rose-500/20 dark:hover:bg-rose-500/25 transition"
+                                >
+                                  <XCircleIcon className="w-3.5 h-3.5 shrink-0" />
+                                  Remove
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => toggleClearance(s)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 dark:hover:bg-emerald-500/25 transition"
+                                >
+                                  <CheckCircleIcon className="w-3.5 h-3.5 shrink-0" />
+                                  Approve
+                                </button>
+                              )}
+                            </div>
                           );
                         }
                         return isSigned ? (
@@ -774,82 +1126,21 @@ const SignatoryStudentsPage = () => {
          />
        </Card>
 
-    {/* Secret Key Verification Modal */}
-    {keyModalState && (
-      <ModalPortal>
-        <div className="flex items-center justify-center p-4 animate-fade-in bg-black/30 dark:bg-black/60 backdrop-blur-sm" style={{ position: 'fixed', inset: 0, zIndex: 9999 }}>
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-[0_32px_80px_rgba(0,0,0,0.28)] border border-slate-200/60 dark:border-slate-700/60 overflow-hidden">
-            <div className="bg-blue-600 px-6 pt-6 pb-5">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/20 flex items-center justify-center shrink-0 shadow-lg">
-                  <KeyIcon className="w-6 h-6 text-white" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black text-white tracking-tight">Secret Key Required</h2>
-                  <p className="text-blue-100/90 text-sm font-medium mt-0.5">Enter your secret key to continue</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-6 space-y-5">
-              <div className="rounded-2xl border border-blue-200/70 dark:border-blue-800/40 bg-gradient-to-br from-blue-50 via-white to-blue-50 dark:from-blue-950/30 dark:via-slate-900 dark:to-blue-950/20 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-none">
-                <p className="text-xs font-black uppercase tracking-widest text-blue-700/80 dark:text-blue-400 mb-3">
-                  {keyModalState.action === 'Pending' ? 'Remove Clearance For' : 'Approve Clearance For'}
-                </p>
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 flex items-center justify-center font-black text-sm shrink-0 border border-blue-200/80 dark:border-blue-700/50 shadow-sm">
-                    {(keyModalState.student?.firstname?.[0] || keyModalState.student?.name?.[0] || '?')}
-                    {(keyModalState.student?.lastname?.[0] || '')}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-black text-base text-slate-800 dark:text-white truncate">
-                      {keyModalState.student?.name || `${keyModalState.student?.firstname || ''} ${keyModalState.student?.lastname || ''}`.trim()}
-                    </p>
-                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
-                      Enter your secret key to proceed with this student.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2">
-                  Secret Key
-                </label>
-                <div className="relative">
-                  <input
-                    type={showSecretKey ? "text" : "password"}
-                    placeholder="Enter your secret key..."
-                    value={keyInput}
-                    onChange={e => setKeyInput(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && handleKeySubmit()}
-                    autoFocus
-                    className="w-full p-4 pr-16 border-2 border-slate-200 dark:border-slate-700 focus:border-blue-500 dark:focus:border-blue-400 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-mono font-bold text-lg outline-none transition shadow-inner focus:ring-4 focus:ring-blue-500/15"
-                  />
-                  <button 
-                    type="button" 
-                    onMouseDown={() => setShowSecretKey(true)}
-                    onMouseUp={() => setShowSecretKey(false)}
-                    onMouseLeave={() => setShowSecretKey(false)}
-                    onTouchStart={(e) => { e.preventDefault(); setShowSecretKey(true); }}
-                    onTouchEnd={() => setShowSecretKey(false)}
-                    onContextMenu={(e) => e.preventDefault()}
-                    className="absolute right-5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400 select-none cursor-pointer"
-                  >
-                    {showSecretKey ? <EyeOffIcon className="w-5 h-5" /> : <EyeIcon className="w-5 h-5" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex gap-3 pt-1">
-                <button onClick={() => { const s = keyModalState; setKeyModalState(null); setShowSecretKey(false); s?.resolve(false); }} className="flex-1 py-3 text-slate-700 dark:text-white font-bold border border-slate-200 dark:border-slate-600 rounded-2xl bg-white dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors duration-150">Cancel</button>
-                <button onClick={handleKeySubmit} className="flex-1 py-3 text-white font-bold rounded-2xl shadow-lg shadow-blue-900/20 transition bg-blue-600 hover:bg-blue-700">Confirm</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </ModalPortal>
-    )}
+    <SecretKeyModal
+      isOpen={!!keyModalState}
+      title="Secret Key Required"
+      subtitle="Enter your secret key to continue"
+      targetLabel={keyModalState?.action === 'Pending' ? 'Remove Clearance For' : 'Approve Clearance For'}
+      targetTitle={keyModalState?.student?.name || `${keyModalState?.student?.firstname || ''} ${keyModalState?.student?.lastname || ''}`.trim()}
+      targetInitials={`${keyModalState?.student?.firstname?.[0] || keyModalState?.student?.name?.[0] || '?'}${keyModalState?.student?.lastname?.[0] || ''}`}
+      keyInput={keyInput}
+      onKeyInputChange={setKeyInput}
+      showSecretKey={showSecretKey}
+      onShowSecretKey={() => setShowSecretKey(true)}
+      onHideSecretKey={() => setShowSecretKey(false)}
+      onCancel={() => { const s = keyModalState; setKeyModalState(null); setShowSecretKey(false); s?.resolve(false); }}
+      onConfirm={handleKeySubmit}
+    />
 
     </div>
   );

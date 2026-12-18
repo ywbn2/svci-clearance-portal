@@ -1,11 +1,10 @@
 import React, { useContext, useState } from 'react';
-import ReactDOM from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../../supabaseClient';
 import * as XLSX from 'xlsx';
 import { DashboardIcon, StudentsIcon, PenIcon, ShieldIcon, BookIcon, BuildingIcon, FileCheckIcon, FileTextIcon, SunIcon, MoonIcon, CheckCircleIcon, XCircleIcon, AlertTriangleIcon, CalendarIcon, UserIcon, UsersIcon, KeyIcon, LogOutIcon, EyeIcon, EyeOffIcon, PlusIcon, SaveIcon, Trash2Icon, FileSignatureIcon, UploadIcon, DownloadIcon, ChevronRightIcon, SearchIcon, MenuIcon, XIcon, SettingsIcon, ShieldCheckIcon, LockIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
-import { Card } from '../../components/Navigation';
+import { Card, FormModal } from '../../components/Navigation';
 import { getAccountStatus, resolveStudentDeptCode, getOfficeClearanceStatus } from '../../utils/helpers';
 import bcrypt from 'bcryptjs';
 
@@ -20,11 +19,7 @@ const DashboardPage = () => {
     return getOfficeClearanceStatus(student.office_clearances, office, deptCode);
   };
 
-  // --- Wipe All Data: Password Modal State ---
-  const [showWipeModal, setShowWipeModal] = useState(false);
-  const [wipePassword, setWipePassword] = useState('');
-  const [showWipePass, setShowWipePass] = useState(false);
-  const [wiping, setWiping] = useState(false);
+
 
   // ── Shared helper: export TWO separate backup files ──
   // File 1: Student Clearance Statuses (.xlsx)
@@ -125,53 +120,8 @@ const DashboardPage = () => {
     return { ok: studentsOk && logsOk, studentsOk, logsOk };
   };
 
-  const handleWipeConfirm = async () => {
-    // 1. Verify superadmin password against admin_users table (bcrypt-aware)
-    const adminRecord = adminUsers.find(
-      u => (u.id === currentUser?.id || u.email === currentUser?.email) && u.role === 'Super Admin'
-    );
-    const expectedPassword = adminRecord?.password || currentUser?.password || '';
-    if (!expectedPassword || !bcrypt.compareSync(wipePassword.trim(), expectedPassword)) {
-      showToast('Incorrect password. Wipe was NOT performed.', 'error');
-      return;
-    }
 
-    setWiping(true);
 
-    // 2. Export backup Excel BEFORE wiping — abort if backup fails
-    const backup = await exportBackupExcel('SVCI_PreWipe_Backup');
-    if (!backup.ok) {
-      setWiping(false);
-      showToast('Backup export failed. Wipe was aborted to prevent data loss.', 'error');
-      return;
-    }
-
-    // 3. Perform the actual wipe and track errors
-    const allIds = students.map(s => s.id);
-    const deletedIds = new Set();
-    let hasDeleteError = false;
-    for (let i = 0; i < allIds.length; i += 100) {
-      const chunk = allIds.slice(i, i + 100);
-      const { error } = await supabase.from('students').delete().in('id', chunk);
-      if (error) hasDeleteError = true;
-      else chunk.forEach(id => deletedIds.add(id));
-    }
-
-    if (deletedIds.size > 0 && setStudents) {
-      setStudents(prev => prev.filter(s => !deletedIds.has(s.id)));
-    }
-
-    if (hasDeleteError) {
-      showToast(`Wipe completed with errors (${deletedIds.size}/${allIds.length} deleted).`, 'error');
-    } else {
-      if (logAction) logAction(currentUser, 'System Wipe', `Permanently deleted all ${allIds.length} student accounts. Pre-wipe Excel backup was auto-exported.`);
-      showToast('All student data wiped. Backup Excel exported successfully.', 'success');
-    }
-
-    setWiping(false);
-    setShowWipeModal(false);
-    setWipePassword('');
-  };
 
   return (
     <div className="animate-fade-in space-y-8">
@@ -354,17 +304,7 @@ const DashboardPage = () => {
               title={!isSuperAdmin ? "Only Super Admin can purge inactive accounts" : ""}
             >Purge Inactive Accounts</button>
 
-            <button 
-              disabled={!isSuperAdmin}
-              onClick={() => {
-                if (students.length === 0) return showToast("No students to wipe.", "error");
-                setWipePassword('');
-                setShowWipePass(false);
-                setShowWipeModal(true);
-              }} 
-              className={`flex justify-center items-center gap-2 w-full py-2 font-bold rounded-xl shadow-md transition ${!isSuperAdmin ? 'opacity-50 cursor-not-allowed bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500' : 'bg-rose-600/90 text-white hover:bg-rose-700'}`}
-              title={!isSuperAdmin ? "Only Super Admin can wipe student data" : ""}
-            ><AlertTriangleIcon className="w-4 h-4" /> Wipe All Student Data</button>
+
           </div>
         </Card>
       </div>
@@ -421,100 +361,7 @@ const DashboardPage = () => {
         </div>
       </Card>
 
-      {/* ── Wipe All Data: Password Confirmation Modal (Portal) ── */}
-      {showWipeModal && ReactDOM.createPortal(
-        <div
-          style={{ position: 'fixed', inset: 0, zIndex: 99999, background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(2px)' }}
-          className="flex items-center justify-center p-6 animate-fade-in"
-          onClick={(e) => { if (e.target === e.currentTarget && !wiping) { setShowWipeModal(false); setWipePassword(''); } }}
-        >
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-[0_32px_80px_rgba(0,0,0,0.5)] overflow-hidden border border-rose-200/50 dark:border-rose-900/60">
 
-            {/* ── Gradient Header Banner ── */}
-            <div style={{ background: 'linear-gradient(135deg, #be123c 0%, #e11d48 60%, #f43f5e 100%)' }} className="px-8 pt-8 pb-6">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center flex-shrink-0">
-                  <AlertTriangleIcon className="w-6 h-6 text-white" />
-                </div>
-                <div>
-                  <h3 className="text-2xl font-black text-white tracking-tight">Confirm Data Wipe</h3>
-                  <p className="text-rose-200 text-sm font-medium mt-0.5">This action is permanent and irreversible</p>
-                </div>
-              </div>
-            </div>
-
-            {/* ── Body ── */}
-            <div className="px-8 py-6 space-y-5">
-
-              {/* Steps */}
-              <div className="bg-rose-50 dark:bg-rose-950/25 rounded-2xl p-4 border border-rose-100 dark:border-rose-900/40">
-                <p className="text-xs font-black uppercase tracking-widest text-rose-600 dark:text-rose-400 mb-3">What will happen</p>
-                <div className="space-y-2.5">
-                  {[
-                    { icon: '📊', text: 'Export all student clearance statuses to Excel' },
-                    { icon: '📋', text: 'Export all system audit logs to Excel' },
-                    { icon: '🗑️', text: 'Permanently delete all student records' },
-                  ].map((step, i) => (
-                    <div key={i} className="flex items-start gap-3">
-                      <span className="text-base leading-none mt-0.5">{step.icon}</span>
-                      <p className="text-sm text-slate-700 dark:text-slate-300 font-medium leading-snug">{step.text}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Password field */}
-              <div>
-                <label className="block text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-2">
-                  Super Admin Password
-                </label>
-                <div className="relative">
-                  <input
-                    type={showWipePass ? 'text' : 'password'}
-                    placeholder="Enter your password to confirm..."
-                    value={wipePassword}
-                    onChange={e => setWipePassword(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && !wiping && wipePassword.trim() && handleWipeConfirm()}
-                    className="w-full px-4 py-3.5 pr-20 border-2 border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800 dark:text-white focus:outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-400/20 font-mono text-sm transition-all"
-                    autoFocus
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowWipePass(v => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 px-3 py-1 text-xs font-bold text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 uppercase tracking-wider transition-colors rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/20"
-                  >
-                    {showWipePass ? 'Hide' : 'Show'}
-                  </button>
-                </div>
-              </div>
-
-              {/* Action buttons */}
-              <div className="flex gap-3 pt-1">
-                <button
-                  onClick={() => { setShowWipeModal(false); setWipePassword(''); }}
-                  disabled={wiping}
-                  className="flex-1 py-3.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition disabled:opacity-40"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleWipeConfirm}
-                  disabled={wiping || !wipePassword.trim()}
-                  style={!wiping && wipePassword.trim() ? { background: 'linear-gradient(135deg, #be123c, #e11d48)' } : {}}
-                  className="flex-1 py-3.5 text-white font-bold rounded-xl shadow-lg shadow-rose-500/30 transition-all disabled:opacity-40 disabled:bg-slate-400 disabled:shadow-none flex items-center justify-center gap-2 text-sm"
-                >
-                  {wiping ? (
-                    <><span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin flex-shrink-0" /><span>Exporting &amp; Wiping...</span></>
-                  ) : (
-                    <><AlertTriangleIcon className="w-4 h-4 flex-shrink-0" /><span>Export &amp; Wipe Data</span></>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
     </div>
   );
 };

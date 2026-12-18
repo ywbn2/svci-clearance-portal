@@ -2,8 +2,8 @@ import React, { useState, useContext } from 'react';
 import { supabase } from '../../supabaseClient';
 import { AppContext } from '../../context/AppContext';
 import { Card } from '../../components/Navigation';
-import { ModalPortal } from '../../components/Navigation';
-import { KeyIcon } from '../../icons';
+import { FormModal } from '../../components/Navigation';
+import { CheckCircleIcon, KeyIcon, BuildingIcon, ShieldIcon, LockIcon } from '../../icons';
 import bcrypt from 'bcryptjs';
 
 // Validator-specific roles
@@ -231,7 +231,7 @@ const ValidatorsPage = () => {
               <div key={group} className="overflow-x-auto border dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800/50 shadow-sm animate-fade-in">
                 <div className="bg-slate-100 dark:bg-slate-900/80 p-4 border-b dark:border-slate-700 flex justify-between items-center">
                   <h3 className="font-black text-slate-800 dark:text-white uppercase tracking-widest text-xs flex items-center gap-2">
-                    {group.includes('Department') ? <span className="text-violet-500 text-sm">🏢</span> : <span className="text-cyan-500 text-sm">🛡️</span>}
+                    {group.includes('Department') ? <BuildingIcon className="w-4 h-4 text-violet-500 shrink-0" /> : <ShieldIcon className="w-4 h-4 text-cyan-500 shrink-0" />}
                     {group}
                   </h3>
                   <span className="bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 px-3 py-1 rounded-full text-[10px] font-bold">
@@ -283,14 +283,17 @@ const ValidatorsPage = () => {
         </div>
       </Card>
 
-      {showModal && (
-        <ModalPortal>
-          <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.30)', overflowY: 'auto' }} className="flex items-start sm:items-center justify-center p-4 py-6 animate-fade-in">
-            <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-[2rem] shadow-[0_30px_60px_rgba(0,0,0,0.12)] border border-slate-200/50 dark:border-slate-800/50">
-              <h2 className="text-2xl font-black mb-2 text-slate-800 dark:text-white">{editingId ? 'Edit Validator' : 'Add Validator Account'}</h2>
-              <p className="text-slate-600 dark:text-slate-300 mb-6">{editingId ? 'Update validator details.' : 'Create a new validator account and assign to an office.'}</p>
-
-              <div className="space-y-4 mb-6">
+      <FormModal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title={editingId ? 'Edit Validator' : 'Add Validator Account'}
+        subtitle={editingId ? 'Update validator details.' : 'Create a new validator account and assign to an office.'}
+        icon={CheckCircleIcon}
+        onCancel={() => setShowModal(false)}
+        onConfirm={handleSave}
+        confirmText={editingId ? 'Save Changes' : 'Create Validator'}
+      >
+              <div className="space-y-4">
                 {/* Email */}
                 <input type="email" placeholder="Email Address" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500" />
 
@@ -325,7 +328,7 @@ const ValidatorsPage = () => {
                   <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl p-3 flex items-center gap-3">
                     <span className="text-xs font-black text-slate-400 uppercase tracking-wider">Office</span>
                     <span className="bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400 px-3 py-1 rounded-lg text-sm font-bold flex items-center gap-1.5">
-                      🔒 {getAutoOfficeForRole(formData.role)}
+                      <LockIcon className="w-3.5 h-3.5 text-blue-800 dark:text-blue-400 shrink-0" /> {getAutoOfficeForRole(formData.role)}
                       <span className="text-[10px] text-slate-400 font-normal">(auto-assigned)</span>
                     </span>
                   </div>
@@ -429,15 +432,7 @@ const ValidatorsPage = () => {
                   <input type="text" placeholder="e.g. VAL-2024-REC" value={formData.secret_key} onChange={e => setFormData({ ...formData, secret_key: e.target.value })} className="w-full p-3 border border-amber-300 dark:border-amber-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500 font-mono tracking-widest" />
                 </div>
               </div>
-
-              <div className="flex gap-4">
-                <button onClick={() => setShowModal(false)} className="flex-1 py-3 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-600 transition">Cancel</button>
-                <button onClick={handleSave} className="flex-1 py-3 bg-cyan-600 text-white font-bold rounded-xl shadow-md hover:bg-cyan-700 transition">{editingId ? 'Save Changes' : 'Create Validator'}</button>
-              </div>
-            </div>
-          </div>
-        </ModalPortal>
-      )}
+      </FormModal>
     </div>
   );
 };

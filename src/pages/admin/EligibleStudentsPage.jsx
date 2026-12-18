@@ -3,7 +3,7 @@ import { AppContext, normalizeEligibleList } from '../../context/AppContext';
 import { supabase } from '../../supabaseClient';
 import { UsersIcon, UploadIcon, Trash2Icon, PlusIcon, SearchIcon, ShieldIcon, CheckCircleIcon, EditIcon, SaveIcon, XIcon } from '../../icons';
 import * as XLSX from 'xlsx';
-import { Card, ModalPortal } from '../../components/Navigation';
+import { Card, FormModal } from '../../components/Navigation';
 import { TablePagination } from '../../components/TablePagination';
 import { Skeleton } from '../../components/Skeleton';
 
@@ -625,42 +625,20 @@ const EligibleStudentsPage = () => {
         </div>
       </Card>
 
-      {showAddModal && (
-        <ModalPortal>
-          <div
-            className="flex items-start sm:items-center justify-center p-4 py-8 animate-fade-in bg-black/35 dark:bg-black/55 overflow-y-auto"
-            style={{ position: 'fixed', inset: 0 }}
-            onClick={() => setShowAddModal(false)}
-            role="presentation"
-          >
-            <div
-              className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-[2rem] shadow-[0_30px_60px_rgba(0,0,0,0.15)] border border-slate-200/60 dark:border-slate-800/60 my-auto"
-              onClick={e => e.stopPropagation()}
-              role="dialog"
-              aria-labelledby="eligible-modal-title"
-            >
-              <div className="flex items-start justify-between gap-4 p-8 pb-0">
-                <div>
-                  <h2 id="eligible-modal-title" className="text-2xl font-black text-slate-800 dark:text-white">
-                    {editingId ? 'Edit registry entry' : 'Add to registry'}
-                  </h2>
-                  <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    {editingId
-                      ? 'Update authorized ID and legal name for signup verification.'
-                      : 'Students must match this ID and name exactly when signing up.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="p-2 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 transition shrink-0"
-                  aria-label="Close"
-                >
-                  <XIcon className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div className="p-8 space-y-5">
+      <FormModal
+        isOpen={showAddModal}
+        onClose={() => setShowAddModal(false)}
+        title={editingId ? 'Edit Registry Entry' : 'Add Manual'}
+        subtitle={editingId
+          ? 'Update authorized ID and legal name for signup verification.'
+          : 'Students must match this ID and name exactly when signing up.'}
+        icon={UsersIcon}
+        size="lg"
+        onCancel={() => setShowAddModal(false)}
+        onConfirm={handleSaveStudent}
+        confirmText={editingId ? 'Save changes' : 'Add student'}
+      >
+              <div className="space-y-5">
                 <div>
                   <label className="block text-xs font-black uppercase tracking-widest text-slate-500 mb-2">
                     School ID
@@ -706,28 +684,7 @@ const EligibleStudentsPage = () => {
                   </div>
                 </div>
               </div>
-
-              <div className="flex gap-3 p-8 pt-0">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="flex-1 py-4 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold rounded-2xl hover:bg-slate-200 dark:hover:bg-slate-700 transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveStudent}
-                  className="flex-1 py-4 bg-[#092B9C] text-white font-bold rounded-2xl hover:bg-blue-800 transition shadow-md flex items-center justify-center gap-2"
-                >
-                  <SaveIcon className="w-4 h-4" />
-                  {editingId ? 'Save changes' : 'Add student'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </ModalPortal>
-      )}
+      </FormModal>
     </div>
   );
 };

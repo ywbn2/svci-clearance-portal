@@ -6,7 +6,7 @@ import {
   EyeIcon, EyeOffIcon,
 } from '../../icons';
 import { AppContext } from '../../context/AppContext';
-import { Card, ModalPortal } from '../../components/Navigation';
+import { Card, FormModal } from '../../components/Navigation';
 import { XLSX, applyBlackHeaderRow } from '../../utils/excelExport';
 import bcrypt from 'bcryptjs';
 import { formatPhTime } from '../../utils/dateTime';
@@ -265,30 +265,22 @@ const AuditLogsPage = () => {
       )}
 
       {/* Clear logs modal */}
-      {showClearModal && (
-        <ModalPortal>
-          <div
-            className="flex items-center justify-center p-4 bg-black/40 dark:bg-black/60"
-            style={{ position: 'fixed', inset: 0, zIndex: 9999 }}
-            onClick={() => { setShowClearModal(false); setShowClearKey(false); }}
-          >
-            <div
-              className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl p-6"
-              onClick={e => e.stopPropagation()}
-            >
-              <div className="flex items-center gap-3 mb-4">
-                <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-900/30 flex items-center justify-center">
-                  <ShieldIcon className="w-5 h-5 text-rose-600 dark:text-rose-400" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-black text-slate-900 dark:text-white">Clear audit logs</h3>
-                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">This action is permanent</p>
-                </div>
-              </div>
-              <p className="text-sm font-medium text-slate-600 dark:text-slate-400 mb-4">
-                Enter your <span className="font-bold text-slate-800 dark:text-white">secret key</span> to delete all your audit log entries.
-              </p>
-              <div className="relative mb-4">
+      <FormModal
+        isOpen={showClearModal}
+        onClose={() => { setShowClearModal(false); setShowClearKey(false); }}
+        title="Clear Audit Logs"
+        subtitle="Enter your secret key to permanently delete all audit log entries."
+        icon={ShieldIcon}
+        variant="danger"
+        size="sm"
+        stopBackdropClose
+        onCancel={() => { setShowClearModal(false); setShowClearKey(false); }}
+        onConfirm={handleClearLogs}
+        confirmText={clearing ? 'Clearing…' : 'Clear All'}
+        confirmDisabled={clearing || !clearKey.trim()}
+        loading={clearing}
+      >
+              <div className="relative">
                 <input
                   type={showClearKey ? "text" : "password"}
                   placeholder="Your secret key..."
@@ -311,28 +303,7 @@ const AuditLogsPage = () => {
                   {showClearKey ? <EyeOffIcon className="w-5 h-5" /> : <EyeIcon className="w-5 h-5" />}
                 </button>
               </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => { setShowClearModal(false); setShowClearKey(false); }}
-                  className="flex-1 py-2.5 text-sm font-bold text-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors duration-150"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleClearLogs}
-                  disabled={clearing || !clearKey.trim()}
-                  className="flex-1 py-2.5 text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-lg transition-colors duration-150 disabled:opacity-50 inline-flex items-center justify-center gap-2"
-                >
-                  <Trash2Icon className="w-4 h-4" />
-                  {clearing ? 'Clearing…' : 'Clear all'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </ModalPortal>
-      )}
+      </FormModal>
     </div>
   );
 };

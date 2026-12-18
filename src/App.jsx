@@ -23,6 +23,7 @@ import ValidatorDashboardPage from './pages/validator/ValidatorDashboardPage';
 import ValidatorStudentsPage from './pages/validator/ValidatorStudentsPage';
 import StudentDashboardPage from './pages/student/StudentDashboard';
 import StudentProfilePage from './pages/student/StudentProfilePage';
+import AboutUsPage from './pages/AboutUsPage';
 
 const InnerAppRoutes = () => {
   const { currentUser } = useContext(AppContext);
@@ -37,6 +38,7 @@ const InnerAppRoutes = () => {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/signup" element={<SignupPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/about" element={<AboutUsPage />} />
 
       {/* If not logged in, show login page for all other routes */}
       {!currentUser && (

@@ -45,9 +45,18 @@ const cleanDeptValue = (val) => {
 };
 
 /** Department code for filters/display — matches admin StudentsPage logic. */
+export const getDepartmentCodeForCourse = (courseCode, departments = []) => {
+  const dept = departments.find(d => (d.assignedCourses || []).includes(courseCode));
+  return dept?.code || 'Unassigned';
+};
+
+export const getDepartmentForCourse = (courseCode, departments = []) => {
+  return departments.find(d => (d.assignedCourses || []).includes(courseCode)) || null;
+};
+
 export const resolveStudentDeptCode = (student, departments = []) => {
   if (!student) return '';
-  const fromCourse = departments.find(dep => (dep.assignedCourses || []).includes(student.course));
+  const fromCourse = getDepartmentForCourse(student.course, departments);
   if (fromCourse?.code) return fromCourse.code;
   const raw = cleanDeptValue(student.dept) || cleanDeptValue(student.department);
   if (!raw) return '';
@@ -115,4 +124,20 @@ export const getScopedOfficeName = (office, deptCode) => {
   if (office === "Department Dean") return `${deptCode} Dean`;
   return office;
 };
+
+export const paginateList = (list, page, itemsPerPage) => {
+  const total = list.length;
+  const totalPages = Math.max(1, Math.ceil(total / itemsPerPage));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = (safePage - 1) * itemsPerPage;
+  return {
+    items: list.slice(start, start + itemsPerPage),
+    total,
+    totalPages,
+    currentPage: safePage,
+    startIndex: total === 0 ? 0 : start + 1,
+    endIndex: Math.min(safePage * itemsPerPage, total),
+  };
+};
+
 // ────────────────────────────────────────────────────────────────

@@ -2,6 +2,7 @@ import React, { useState, useEffect, createContext, useRef, useCallback } from '
 import ReactDOM from 'react-dom';
 import { supabase } from '../supabaseClient';
 import { CheckCircleIcon, XCircleIcon } from '../icons';
+import { Modal } from '../components/PortalModal';
 import { getAccountStatus, isOfficeClearedForStudent } from '../utils/helpers';
 
 const mapDepartmentsFromDb = (dData = [], dcData = []) =>
@@ -35,15 +36,6 @@ export const AppContext = createContext();
 // Above ModalPortal (9999) and page modals (up to 99999)
 const TOAST_Z_INDEX = 100000;
 
-// ── Internal Modal (kept here to avoid circular import with Navigation.jsx) ──
-const ModalPortal = ({ children, isDark = false }) => {
-  if (typeof document === 'undefined') return null;
-  return ReactDOM.createPortal(
-    <div className={isDark ? 'dark' : ''} style={{ position: 'fixed', inset: 0, zIndex: 9999 }}>{children}</div>,
-    document.body
-  );
-};
-
 const ToastPortal = ({ children, isDark = false }) => {
   if (typeof document === 'undefined') return null;
   return ReactDOM.createPortal(
@@ -56,28 +48,6 @@ const ToastPortal = ({ children, isDark = false }) => {
     document.body
   );
 };
-
-const Modal = ({ isOpen, title, text, confirmText, onConfirm, onCancel, isDanger, isDark = false }) => {
-  if (!isOpen) return null;
-  return (
-    <ModalPortal isDark={isDark}>
-      <div
-        className="flex items-center justify-center p-4 animate-fade-in bg-black/30 dark:bg-black/60"
-        style={{ position: 'fixed', inset: 0, transition: 'opacity 0.2s ease' }}
-      >
-        <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-[0_30px_60px_rgba(0,0,0,0.18)] border border-slate-200/50 dark:border-slate-800/50">
-          <h2 className={`text-2xl font-black mb-2 ${isDanger ? 'text-rose-600 dark:text-rose-500' : 'text-slate-800 dark:text-white'}`}>{title}</h2>
-          <p className="text-slate-600 dark:text-slate-400 mb-6">{text}</p>
-          <div className="flex gap-4">
-            <button onClick={onCancel} className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-white font-bold rounded-2xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors duration-150">Cancel</button>
-            <button onClick={onConfirm} className={`flex-1 py-3 text-white font-bold rounded-2xl shadow-md transition ${isDanger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-[#092B9C] hover:bg-blue-800'}`}>{confirmText}</button>
-          </div>
-        </div>
-      </div>
-    </ModalPortal>
-  );
-};
-
 
 // ── Expiration helpers ──────────────────────────────────────────
 
@@ -159,10 +129,22 @@ export const AppProvider = ({ children }) => {
     return temp;
   });
 
+  const getConfirmButtonText = (message, title, isDanger) => {
+    if (!isDanger) return 'Yes, Proceed';
+    const text = `${title} ${message}`.toLowerCase();
+    if (/(delete|wipe|purge|clear all|remove|destroy|permanently)/.test(text)) {
+      return 'Delete Permanently';
+    }
+    return 'Confirm';
+  };
+
   const showConfirm = (message, title = "Confirm Action", isDanger = true) => {
     return new Promise((resolve) => {
       setConfirmDialog({
-        message, title, isDanger,
+        message,
+        title,
+        isDanger,
+        confirmText: getConfirmButtonText(message, title, isDanger),
         onConfirm: () => { setConfirmDialog(null); resolve(true); },
         onCancel: () => { setConfirmDialog(null); resolve(false); }
       });
@@ -698,7 +680,23 @@ export const AppProvider = ({ children }) => {
     const deps = officeDependencies[office];
     if (!Array.isArray(deps) || deps.length === 0) return false;
     const safeClearances = clearances || {};
+
+    // Determine the student's year level (for ROTC/CWTS 1st-year exemption)
+    let studentYearLevel = '';
+    if (currentUser?.roleType === 'Student') {
+      studentYearLevel = currentUser.yearLevel || '';
+    } else {
+      const matchedStudent = students.find(s => s.office_clearances === clearances);
+      if (matchedStudent) {
+        studentYearLevel = matchedStudent.yearLevel || '';
+      }
+    }
+    const isFirstYear = (studentYearLevel || '').trim().toLowerCase().includes('1st') || (studentYearLevel || '').trim() === '1';
+
     return deps.some(dep => {
+      if (dep === 'ROTC/CWTS' && !isFirstYear) {
+        return false;
+      }
       if (deptCode) {
         return !isOfficeClearedForStudent(safeClearances, dep, deptCode);
       }
@@ -711,9 +709,21 @@ export const AppProvider = ({ children }) => {
   };
 
   // Helper: Get list of offices that must be signed before a given office
-  const getOfficeDependencyList = (office) => {
+  const getOfficeDependencyList = (office, yearLevel = '') => {
     if (!officeDependencies || !officeDependencies[office]) return [];
-    return officeDependencies[office] || [];
+    let deps = officeDependencies[office] || [];
+    
+    // Determine year level if not explicitly passed
+    let checkYearLevel = yearLevel;
+    if (!checkYearLevel && currentUser?.roleType === 'Student') {
+      checkYearLevel = currentUser.yearLevel || '';
+    }
+
+    const isFirstYear = (checkYearLevel || '').trim().toLowerCase().includes('1st') || (checkYearLevel || '').trim() === '1';
+    if (!isFirstYear) {
+      deps = deps.filter(dep => dep !== 'ROTC/CWTS');
+    }
+    return deps;
   };
 
   return (
@@ -729,15 +739,14 @@ export const AppProvider = ({ children }) => {
       <div className={`${darkMode ? 'dark' : ''} min-h-screen transition-colors duration-300 relative bg-white dark:bg-slate-950`}>
         {children}
         {confirmDialog && (
-          <Modal 
-             isOpen={true}
-             isDark={darkMode}
-             title={confirmDialog.title} 
-             text={confirmDialog.message} 
-             confirmText="Yes, Proceed" 
-             onConfirm={confirmDialog.onConfirm} 
-             onCancel={confirmDialog.onCancel} 
-             isDanger={confirmDialog.isDanger}
+          <Modal
+            isOpen={true}
+            title={confirmDialog.title}
+            text={confirmDialog.message}
+            confirmText={confirmDialog.confirmText}
+            onConfirm={confirmDialog.onConfirm}
+            onCancel={confirmDialog.onCancel}
+            isDanger={confirmDialog.isDanger}
           />
         )}
         {toast && (

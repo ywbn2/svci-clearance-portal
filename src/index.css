@@ -145,3 +145,34 @@
   scrollbar-color: rgba(255, 255, 255, 0.3) rgba(255, 255, 255, 0.05);
   scrollbar-width: thin;
 }
+
+/* ── Print Media Styles ── */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+  
+  html, body {
+    background: white !important;
+    color: black !important;
+    font-family: 'Times New Roman', Times, serif !important;
+  }
+
+  /* Force print background colors and images */
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+
+/* Sidebar zoom and responsiveness fixes */
+@media (max-height: 680px) {
+  .sidebar-container {
+    overflow-y: auto !important;
+  }
+  .sidebar-container nav {
+    overflow-y: visible !important;
+    flex: none !important;
+  }
+}

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AppContext } from '../../context/AppContext';
-import { EyeIcon, EyeOffIcon } from '../../icons';
+import { EyeIcon, EyeOffIcon, SunIcon, MoonIcon } from '../../icons';
 import { Card } from '../../components/Navigation';
 import { AuthPageSkeleton } from '../../components/Skeleton';
 import { getAccountStatus } from '../../utils/helpers';
@@ -9,7 +9,7 @@ import { supabase } from '../../supabaseClient';
 import bcrypt from 'bcryptjs';
 
 const LoginPage = () => {
-  const { adminUsers, signatories, validators, students, setCurrentUser, currentUser, darkMode, isInitialized } = useContext(AppContext);
+  const { adminUsers, signatories, validators, students, setCurrentUser, currentUser, darkMode, setDarkMode, isInitialized } = useContext(AppContext);
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -85,7 +85,17 @@ const LoginPage = () => {
   if (!isInitialized) return <AuthPageSkeleton />;
 
   return (
-    <div className={`min-h-screen flex items-center justify-center bg-slate-50/50 dark:bg-[#0a0f1c] p-4 transition-colors ${darkMode ? 'dark' : ''}`}>
+    <div className={`min-h-screen flex flex-col items-center justify-center bg-slate-50/50 dark:bg-[#0a0f1c] p-4 transition-colors relative ${darkMode ? 'dark' : ''}`}>
+      {/* Theme Toggle Button */}
+      <button 
+        type="button"
+        onClick={() => setDarkMode(!darkMode)}
+        className="absolute top-6 right-6 p-3 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-355 hover:bg-slate-50 dark:hover:bg-slate-800/80 shadow-md hover:shadow-lg hover:scale-105 transition-all duration-300 cursor-pointer z-50"
+        aria-label="Toggle dark mode"
+      >
+        {darkMode ? <SunIcon className="w-5 h-5 text-amber-400" /> : <MoonIcon className="w-5 h-5 text-slate-700" />}
+      </button>
+
       <Card className="w-full max-w-md shadow-[0_20px_50px_rgba(9,43,156,0.05)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.5)] border border-slate-200/50 dark:border-slate-800/50 relative overflow-hidden">
         <div className="text-center mb-8">
           <h1 className="text-3xl font-black tracking-wider text-slate-800 dark:text-white">CLEARANCE <span className="text-[#092B9C] dark:text-blue-500">PORTAL</span></h1>
@@ -126,6 +136,24 @@ const LoginPage = () => {
           Need an account? <Link to="/signup" className="text-[#092B9C] dark:text-blue-400 font-bold hover:underline">Register here</Link>
         </div>
       </Card>
+
+      {/* Small About Us button and Footer Info outside the Card */}
+      <div className="mt-6 flex flex-col items-center gap-4 text-center">
+        <button 
+          type="button" 
+          onClick={() => navigate('/about')} 
+          className="px-4 py-1.5 bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/80 text-[#092B9C] dark:text-blue-400 font-bold rounded-xl border border-slate-200 dark:border-slate-800 text-xs shadow-sm hover:shadow transition hover:scale-[1.03] cursor-pointer flex items-center gap-1.5"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          About Us
+        </button>
+
+        <p className="text-[10px] font-semibold text-slate-400 dark:text-slate-500 max-w-xs sm:max-w-md">
+          Saint Vincent's College Incorporated © 2026 — Clearance Portal Software Engineering Project
+        </p>
+      </div>
     </div>
   );
 };

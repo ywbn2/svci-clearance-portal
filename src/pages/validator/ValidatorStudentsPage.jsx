@@ -1,14 +1,16 @@
 import React, { useState, useContext, useMemo, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { supabase } from '../../supabaseClient';
 import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon, LockIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import { Card, SecretKeyModal } from '../../components/Navigation';
 import { TablePagination } from '../../components/TablePagination';
-import { resolveStudentDeptCode, getDeptFilterToggleNext, paginateList } from '../../utils/helpers';
+import { resolveStudentDeptCode, getDeptFilterToggleNext, paginateList, isStudentInDepartmentScope, isFirstYearStudent, isOfficeClearedForStudent } from '../../utils/helpers';
 
 const ValidatorStudentsPage = () => {
   const { students, setStudents, currentUser, showToast, showConfirm, logAction, courses, departments, yearLevels, signingEnabled, validators } = useContext(AppContext);
-  const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
+  const [search, setSearch] = useState(() => searchParams.get('search') || '');
   const [selectedStudents, setSelectedStudents] = useState([]);
   const [activeStatusFilters, setActiveStatusFilters] = useState([]);
   const [activeCourseFilters, setActiveCourseFilters] = useState([]);
@@ -48,38 +50,70 @@ const ValidatorStudentsPage = () => {
   const legacyOffice = normalizeOfficeName(rawSessionOffice);        // old "Dept. X" form — for reading old approval records
 
   // Dept-scoping: a validator is dept-scoped if and only if they have a dept_code assigned.
-  // We do NOT rely on role names to determine dept-scoping — dept_code is the authoritative field.
+  // Uses resolveStudentDeptCode (course-first, then s.dept fallback) so all roles agree.
   const actualDeptCode = (currentUser?.dept_code || '').trim();
   const isDeptSpecific = !!actualDeptCode;
-  const userDeptCode = actualDeptCode.toLowerCase(); // lowercase for case-insensitive comparison
-
-  // Keep these for optional fallback matching (when departments table is populated)
+  const userDeptCode = actualDeptCode.toLowerCase();
   const targetDept = departments.find(d => (d.code || '').toLowerCase() === userDeptCode);
-  const userDeptName = (targetDept?.name || '').trim().toLowerCase();
   const assignedCourses = targetDept?.assignedCourses || [];
 
-  // Filter students visible to this validator.
-  // Primary match: s.dept stores the department CODE (e.g. "CSD") — compare directly with userDeptCode.
-  // s.department is ignored: it contains the string "undefined" due to a legacy data bug.
   let visibleStudents = isDeptSpecific
-    ? students.filter(s => {
-        const studentDept = (s.dept || '').trim().toLowerCase();
-        // Primary: direct dept code match
-        if (studentDept === userDeptCode) return true;
-        // Fallback: full dept name match (only useful when departments table is populated)
-        if (userDeptName && studentDept === userDeptName) return true;
-        // Fallback: assigned courses match (only useful when department_courses table is populated)
-        if (assignedCourses.length > 0 && assignedCourses.includes(s.course)) return true;
-        return false;
-      })
+    ? students.filter(s => isStudentInDepartmentScope(s, actualDeptCode, departments))
     : students;
 
   if (office === 'ROTC/CWTS') {
-    visibleStudents = visibleStudents.filter(s => {
-      const isFirstYear = (s.yearLevel || '').trim().toLowerCase().includes('1st') || (s.yearLevel || '').trim() === '1';
-      return isFirstYear;
-    });
+    visibleStudents = visibleStudents.filter(s => isFirstYearStudent(s.yearLevel || s.year_level));
   }
+
+  const effectiveClearanceKey = actualDeptCode ? `${actualDeptCode} ${office}` : office;
+
+  // Safely sync post-RPC cleanup (clear _overridden flag and revert signatory clearance on revoke)
+  // using fresh DB rows so concurrent approvals from other offices are never overwritten.
+  const syncPostValidationCleanup = async (studentIds, cleanOffice, newStatus) => {
+    const { data: freshRows, error: fetchErr } = await supabase
+      .from('students')
+      .select('id, requirement_approvals, office_clearances')
+      .in('id', studentIds);
+
+    if (fetchErr || !freshRows) {
+      console.error('Failed to fetch fresh student rows for post-validation sync:', fetchErr);
+      return null;
+    }
+
+    const updatedMap = new Map();
+    await Promise.all(freshRows.map(async (row) => {
+      const nextApprovals = { ...(row.requirement_approvals || {}), [cleanOffice]: newStatus };
+      const hadOverride = Object.prototype.hasOwnProperty.call(nextApprovals, `${cleanOffice}_overridden`);
+      if (hadOverride) delete nextApprovals[`${cleanOffice}_overridden`];
+
+      const nextClearances = { ...(row.office_clearances || {}) };
+      let clearanceReverted = false;
+      if (newStatus === 'Pending') {
+        if (nextClearances[effectiveClearanceKey] === 'Cleared') {
+          nextClearances[effectiveClearanceKey] = 'Pending';
+          clearanceReverted = true;
+        }
+        if (nextClearances[cleanOffice] === 'Cleared') {
+          nextClearances[cleanOffice] = 'Pending';
+          clearanceReverted = true;
+        }
+      }
+
+      if (hadOverride || clearanceReverted) {
+        const payload = { requirement_approvals: nextApprovals };
+        if (clearanceReverted) payload.office_clearances = nextClearances;
+        const { error: dbErr } = await supabase.from('students').update(payload).eq('id', row.id);
+        if (dbErr) throw dbErr;
+      }
+
+      updatedMap.set(row.id, {
+        requirement_approvals: nextApprovals,
+        ...(clearanceReverted ? { office_clearances: nextClearances } : {}),
+      });
+    }));
+
+    return updatedMap;
+  };
 
   const getValidationStatus = (s) => {
     // Check canonical name, then old session name, then old normalized name — for full backward compat
@@ -162,10 +196,21 @@ const ValidatorStudentsPage = () => {
   };
 
   const validateStudent = async (student, action) => {
+    const newStatus = action === 'approve' ? 'Approved' : 'Pending';
+    const studentDept = resolveStudentDeptCode(student, departments);
+    const alreadySignedBySignatory = newStatus === 'Pending' && isOfficeClearedForStudent(student.office_clearances, office, studentDept);
+
+    if (alreadySignedBySignatory) {
+      const confirmed = await showConfirm(
+        `${student.name} already has signatory clearance for ${office}. Revoking requirement validation will also revert their ${office} clearance back to Pending. Continue?`,
+        'Confirm Revoke Validation',
+        true
+      );
+      if (!confirmed) return;
+    }
+
     const enteredKey = await requestSecretKey(student);
     if (!enteredKey) return;
-
-    const newStatus = action === 'approve' ? 'Approved' : 'Pending';
 
     // Use RPC for authorization and update
     const { data, error } = await supabase.rpc('verify_and_validate_single_requirement', {
@@ -181,24 +226,18 @@ const ValidatorStudentsPage = () => {
       showToast(error.message || 'Authorization failed', 'error');
     } else if (data?.success) {
       const cleanOffice = data.office || office;
-      const updatedApprovals = {
-        ...(student.requirement_approvals || {}),
-        [cleanOffice]: newStatus
-      };
-      delete updatedApprovals[cleanOffice + '_overridden'];
+      try {
+        const updatedMap = await syncPostValidationCleanup([student.id], cleanOffice, newStatus);
+        if (updatedMap?.has(student.id)) {
+          const patch = updatedMap.get(student.id);
+          setStudents(prev => prev.map(s => (s.id === student.id ? { ...s, ...patch } : s)));
+        }
+      } catch (syncErr) {
+        console.error('Post-validation sync failed:', syncErr);
+        showToast('Validation updated, but syncing override/clearance state had an issue. Please refresh.', 'error');
+        return;
+      }
 
-      // Perform a direct update to clear the flag from the database
-      supabase
-        .from('students')
-        .update({ requirement_approvals: updatedApprovals })
-        .eq('id', student.id)
-        .then(({ error: dbError }) => {
-          if (dbError) console.error('Failed to clear override flag:', dbError);
-        });
-
-      setStudents(prev => prev.map(s => (
-        s.id === student.id ? { ...s, requirement_approvals: updatedApprovals } : s
-      )));
       showToast(`${student.name} — Requirements ${newStatus}!`);
       const actionLabel = newStatus === 'Approved' ? 'Approved Requirements' : 'Revoked Requirement Approval';
       if (logAction) logAction(currentUser, actionLabel, `Student: ${student.name} (${student.id}) — Office: ${office} → ${newStatus}`);
@@ -208,15 +247,22 @@ const ValidatorStudentsPage = () => {
   };
 
   const handleBulkAction = async (actionType) => {
-    const visibleSelectedIds = filtered.filter(s => selectedStudents.includes(s.id)).map(s => s.id);
+    const targetStudents = filtered.filter(s => selectedStudents.includes(s.id));
+    const visibleSelectedIds = targetStudents.map(s => s.id);
     if (visibleSelectedIds.length === 0) {
       return showToast('No visible selected students to update.', 'error');
     }
-    const enteredKey = await requestSecretKey({ name: `${visibleSelectedIds.length} selected student(s)` });
-    if (!enteredKey) return;
+
+    const signedCount = actionType === 'Pending'
+      ? targetStudents.filter(s => isOfficeClearedForStudent(s.office_clearances, office, resolveStudentDeptCode(s, departments))).length
+      : 0;
 
     const actionName = actionType === 'Approved' ? 'approve requirements for' : 'revoke requirement approval for';
-    if (!await showConfirm(`Are you sure you want to ${actionName} ${visibleSelectedIds.length} selected students at once?`)) return;
+    const extraWarn = signedCount > 0 ? ` Note: ${signedCount} student(s) already have signatory clearance for ${office}, which will also be reverted to Pending.` : '';
+    if (!await showConfirm(`Are you sure you want to ${actionName} ${visibleSelectedIds.length} selected students at once?${extraWarn}`)) return;
+
+    const enteredKey = await requestSecretKey({ name: `${visibleSelectedIds.length} selected student(s)` });
+    if (!enteredKey) return;
 
     // Use RPC for authorization and bulk update
     const { data, error } = await supabase.rpc('verify_and_validate_bulk_requirements', {
@@ -232,31 +278,16 @@ const ValidatorStudentsPage = () => {
       showToast(error.message || 'Authorization failed', 'error');
     } else if (data?.success) {
       const cleanOffice = data.office || office;
-
-      // Update in parallel on database to clear the flags
-      const studentsToUpdate = filtered.filter(s => visibleSelectedIds.includes(s.id));
-      const updates = studentsToUpdate.map(async (s) => {
-        const updatedApprovals = {
-          ...(s.requirement_approvals || {}),
-          [cleanOffice]: actionType
-        };
-        delete updatedApprovals[cleanOffice + '_overridden'];
-        const { error: dbError } = await supabase
-          .from('students')
-          .update({ requirement_approvals: updatedApprovals })
-          .eq('id', s.id);
-        if (dbError) throw dbError;
-        return { id: s.id, approvals: updatedApprovals };
-      });
-
-      Promise.all(updates)
-        .then((results) => {
-          setStudents(prev => prev.map(s => {
-            const match = results.find(r => r.id === s.id);
-            return match ? { ...s, requirement_approvals: match.approvals } : s;
-          }));
-        })
-        .catch(dbErr => console.error('Failed to clear override flags in bulk:', dbErr));
+      try {
+        const updatedMap = await syncPostValidationCleanup(visibleSelectedIds, cleanOffice, actionType);
+        if (updatedMap) {
+          setStudents(prev => prev.map(s => (updatedMap.has(s.id) ? { ...s, ...updatedMap.get(s.id) } : s)));
+        }
+      } catch (syncErr) {
+        console.error('Bulk post-validation sync failed:', syncErr);
+        showToast('Bulk validation updated, but syncing override/clearance state had an issue. Please refresh.', 'error');
+        return;
+      }
 
       showToast(`Successfully ${actionType === 'Approved' ? 'approved' : 'revoked'} requirements for ${visibleSelectedIds.length} students!`);
       const bulkActionLabel = actionType === 'Approved' ? 'Bulk Approved Requirements' : 'Bulk Revoked Requirement Approval';
@@ -268,17 +299,12 @@ const ValidatorStudentsPage = () => {
   };
 
   const handleApproveAll = async () => {
-    if (filtered.length === 0) return showToast('No students to approve.', 'error');
-    const enteredKey = await requestSecretKey({ name: `all ${filtered.length} displayed student(s)` });
-    if (!enteredKey) return;
-    if (!await showConfirm(`Approve requirements for ALL ${filtered.length} displayed students at ${office}? This cannot be undone easily.`)) return;
-
-    const toUpdateIds = filtered.filter(s => {
-      const status = s.requirement_approvals?.[office] || s.requirement_approvals?.[rawSessionOffice] || s.requirement_approvals?.[legacyOffice] || 'Pending';
-      return status !== 'Approved';
-    }).map(s => s.id);
-    
+    const toUpdateIds = filtered.filter(s => getValidationStatus(s) !== 'Approved').map(s => s.id);
     if (toUpdateIds.length === 0) return showToast('All displayed students are already approved!', 'error');
+
+    if (!await showConfirm(`Approve requirements for ${toUpdateIds.length} pending student(s) in the current view at ${office}?`)) return;
+    const enteredKey = await requestSecretKey({ name: `${toUpdateIds.length} pending student(s)` });
+    if (!enteredKey) return;
 
     // Use RPC for authorization and bulk update
     const { data, error } = await supabase.rpc('verify_and_validate_bulk_requirements', {
@@ -294,30 +320,16 @@ const ValidatorStudentsPage = () => {
       showToast(error.message || 'Authorization failed', 'error');
     } else if (data?.success) {
       const cleanOffice = data.office || office;
-
-      const studentsToUpdate = filtered.filter(s => toUpdateIds.includes(s.id));
-      const updates = studentsToUpdate.map(async (s) => {
-        const updatedApprovals = {
-          ...(s.requirement_approvals || {}),
-          [cleanOffice]: 'Approved'
-        };
-        delete updatedApprovals[cleanOffice + '_overridden'];
-        const { error: dbError } = await supabase
-          .from('students')
-          .update({ requirement_approvals: updatedApprovals })
-          .eq('id', s.id);
-        if (dbError) throw dbError;
-        return { id: s.id, approvals: updatedApprovals };
-      });
-
-      Promise.all(updates)
-        .then((results) => {
-          setStudents(prev => prev.map(s => {
-            const match = results.find(r => r.id === s.id);
-            return match ? { ...s, requirement_approvals: match.approvals } : s;
-          }));
-        })
-        .catch(dbErr => console.error('Failed to clear override flags in approve all:', dbErr));
+      try {
+        const updatedMap = await syncPostValidationCleanup(toUpdateIds, cleanOffice, 'Approved');
+        if (updatedMap) {
+          setStudents(prev => prev.map(s => (updatedMap.has(s.id) ? { ...s, ...updatedMap.get(s.id) } : s)));
+        }
+      } catch (syncErr) {
+        console.error('Approve-all post-validation sync failed:', syncErr);
+        showToast('Approvals saved, but clearing override flags had an issue. Please refresh.', 'error');
+        return;
+      }
       showToast(`Approved requirements for ${toUpdateIds.length} students!`);
       if (logAction) logAction(currentUser, 'Bulk Approved All Requirements', `Office: ${office} | Approved ${toUpdateIds.length} students`);
     } else {
@@ -326,17 +338,16 @@ const ValidatorStudentsPage = () => {
   };
 
   const handleRevokeAll = async () => {
-    if (filtered.length === 0) return showToast('No students to revoke.', 'error');
-    const enteredKey = await requestSecretKey({ name: `all ${filtered.length} displayed student(s)` });
-    if (!enteredKey) return;
-    if (!await showConfirm(`Remove requirement approval for ALL ${filtered.length} displayed students at ${office}? This is a major action.`, 'Confirm Revoke All', true)) return;
-
-    const toUpdateIds = filtered.filter(s => {
-      const status = s.requirement_approvals?.[office] || s.requirement_approvals?.[rawSessionOffice] || s.requirement_approvals?.[legacyOffice] || 'Pending';
-      return status === 'Approved';
-    }).map(s => s.id);
-    
+    const targetStudents = filtered.filter(s => getValidationStatus(s) === 'Approved');
+    const toUpdateIds = targetStudents.map(s => s.id);
     if (toUpdateIds.length === 0) return showToast('No approved students in the current view to revoke.', 'error');
+
+    const signedCount = targetStudents.filter(s => isOfficeClearedForStudent(s.office_clearances, office, resolveStudentDeptCode(s, departments))).length;
+    const extraWarn = signedCount > 0 ? ` Note: ${signedCount} student(s) already have signatory clearance for ${office}, which will also be reverted to Pending.` : '';
+
+    if (!await showConfirm(`Remove requirement approval for ALL ${toUpdateIds.length} approved student(s) in the current view at ${office}? This is a major action.${extraWarn}`, 'Confirm Revoke All', true)) return;
+    const enteredKey = await requestSecretKey({ name: `${toUpdateIds.length} approved student(s)` });
+    if (!enteredKey) return;
 
     // Use RPC for authorization and bulk update
     const { data, error } = await supabase.rpc('verify_and_validate_bulk_requirements', {
@@ -352,30 +363,16 @@ const ValidatorStudentsPage = () => {
       showToast(error.message || 'Authorization failed', 'error');
     } else if (data?.success) {
       const cleanOffice = data.office || office;
-
-      const studentsToUpdate = filtered.filter(s => toUpdateIds.includes(s.id));
-      const updates = studentsToUpdate.map(async (s) => {
-        const updatedApprovals = {
-          ...(s.requirement_approvals || {}),
-          [cleanOffice]: 'Pending'
-        };
-        delete updatedApprovals[cleanOffice + '_overridden'];
-        const { error: dbError } = await supabase
-          .from('students')
-          .update({ requirement_approvals: updatedApprovals })
-          .eq('id', s.id);
-        if (dbError) throw dbError;
-        return { id: s.id, approvals: updatedApprovals };
-      });
-
-      Promise.all(updates)
-        .then((results) => {
-          setStudents(prev => prev.map(s => {
-            const match = results.find(r => r.id === s.id);
-            return match ? { ...s, requirement_approvals: match.approvals } : s;
-          }));
-        })
-        .catch(dbErr => console.error('Failed to clear override flags in revoke all:', dbErr));
+      try {
+        const updatedMap = await syncPostValidationCleanup(toUpdateIds, cleanOffice, 'Pending');
+        if (updatedMap) {
+          setStudents(prev => prev.map(s => (updatedMap.has(s.id) ? { ...s, ...updatedMap.get(s.id) } : s)));
+        }
+      } catch (syncErr) {
+        console.error('Revoke-all post-validation sync failed:', syncErr);
+        showToast('Revocations saved, but syncing clearance state had an issue. Please refresh.', 'error');
+        return;
+      }
       showToast(`Revoked requirement approval for ${toUpdateIds.length} students.`, 'error');
       if (logAction) logAction(currentUser, 'Bulk Revoked All Requirements', `Office: ${office} | Revoked ${toUpdateIds.length} students`);
     } else {
@@ -387,13 +384,13 @@ const ValidatorStudentsPage = () => {
     <div className="space-y-8 animate-fade-in">
       <div className="flex flex-col md:flex-row md:justify-between md:items-end gap-4 mb-6">
         <div>
-          <h2 className="text-3xl font-black text-slate-800 dark:text-white">Requirement Validation</h2>
+          <h2 className="font-academic text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Requirement Validation</h2>
           <p className="text-slate-500 dark:text-slate-400">Approve or reject student requirements strictly for {office}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {signingEnabled && (
             <>
-              <button onClick={handleApproveAll} className="bg-[#092B9C] text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-md flex items-center gap-2 text-sm">
+              <button onClick={handleApproveAll} className="bg-svci-navy text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-md flex items-center gap-2 text-sm">
                 <CheckCircleIcon className="w-4 h-4" /> Approve All
               </button>
               <button onClick={handleRevokeAll} className="bg-rose-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-rose-700 transition shadow-md flex items-center gap-2 text-sm">
@@ -415,7 +412,7 @@ const ValidatorStudentsPage = () => {
       )}
 
       <div className="flex flex-col gap-5">
-        <input type="text" placeholder="Search records by Student ID or Name..." value={search} onChange={(e) => setSearch(e.target.value)} className="p-3 border border-slate-300 dark:border-slate-600 rounded-xl text-sm w-full bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C] shadow-sm transition" />
+        <input type="text" placeholder="Search records by Student ID or Name..." value={search} onChange={(e) => setSearch(e.target.value)} className="p-3 border border-slate-300 dark:border-slate-600 rounded-xl text-sm w-full bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy shadow-sm transition" />
 
         <div className="bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border dark:border-slate-700/50 space-y-3 mb-4">
           <div className="flex flex-wrap gap-x-6 gap-y-3 items-start">
@@ -424,7 +421,7 @@ const ValidatorStudentsPage = () => {
               <div className="flex gap-1.5">
                 {['Pending', 'Approved'].map(f => (
                   <button key={f} onClick={() => toggleFilter(setActiveStatusFilters, activeStatusFilters, f)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-black uppercase tracking-wide transition-all border-2 ${activeStatusFilters.includes(f) ? (f === 'Approved' ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-amber-500 text-white border-amber-600') : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`}>
+                    className={`px-2.5 py-1 rounded-md text-xs font-black uppercase tracking-wide transition-colors border-2 ${activeStatusFilters.includes(f) ? (f === 'Approved' ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-amber-500 text-white border-amber-600') : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`}>
                     {f}
                   </button>
                 ))}
@@ -435,7 +432,7 @@ const ValidatorStudentsPage = () => {
               <div className="flex flex-wrap gap-1.5">
                 {yearLevels.map(y => (
                   <button key={y} onClick={() => toggleFilter(setActiveYearFilters, activeYearFilters, y)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-black transition-all border-2 ${activeYearFilters.includes(y) ? 'bg-[#092B9C] text-white border-blue-800' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`}>
+                    className={`px-2.5 py-1 rounded-md text-xs font-black transition-colors border-2 ${activeYearFilters.includes(y) ? 'bg-svci-navy text-white border-blue-800' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`}>
                     {y}
                   </button>
                 ))}
@@ -452,7 +449,7 @@ const ValidatorStudentsPage = () => {
                     ? courses.filter(c => assignedCourses.includes(c.code))
                     : courses).map(c => (
                   <button key={c.id} onClick={() => toggleFilter(setActiveCourseFilters, activeCourseFilters, c.code)}
-                    className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-all border-2 truncate ${activeCourseFilters.includes(c.code) ? 'bg-[#092B9C] text-white border-blue-800' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`} title={c.name}>
+                    className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-colors border-2 truncate ${activeCourseFilters.includes(c.code) ? 'bg-svci-navy text-white border-blue-800' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`} title={c.name}>
                     {c.code}
                   </button>
                 ))}
@@ -465,7 +462,7 @@ const ValidatorStudentsPage = () => {
                 <div className="grid grid-cols-3 gap-1">
                   {departments.map(d => (
                     <button key={d.id} onClick={() => toggleDeptFilter(d.code)}
-                      className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-all border-2 truncate ${activeDeptFilters.includes(d.code) ? 'bg-violet-600 text-white border-violet-700' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`} title={d.name}>
+                      className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-colors border-2 truncate ${activeDeptFilters.includes(d.code) ? 'bg-violet-600 text-white border-violet-700' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`} title={d.name}>
                       {d.code}
                     </button>
                   ))}
@@ -479,8 +476,8 @@ const ValidatorStudentsPage = () => {
 
       {selectedStudents.length > 0 && (
         <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-4 rounded-xl shadow-sm animate-fade-in mb-4 flex flex-col md:flex-row justify-between items-center gap-4">
-          <div className="flex bg-[#092B9C]/10 text-[#092B9C] dark:bg-blue-900/30 dark:text-blue-400 px-5 py-2.5 rounded-full font-black text-sm items-center gap-3">
-            <span className="flex h-3 w-3 relative"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#092B9C]/50 opacity-75"></span><span className="relative inline-flex rounded-full h-3 w-3 bg-[#092B9C]"></span></span>
+          <div className="flex bg-svci-navy/10 text-svci-navy dark:bg-blue-900/30 dark:text-blue-400 px-5 py-2.5 rounded-full font-black text-sm items-center gap-3">
+            <span className="flex h-3 w-3 relative"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-svci-navy/50 opacity-75"></span><span className="relative inline-flex rounded-full h-3 w-3 bg-svci-navy"></span></span>
             {selectedStudents.length} / 20 SELECTED
           </div>
           <div className="flex flex-wrap gap-3 w-full md:w-auto">
@@ -503,7 +500,7 @@ const ValidatorStudentsPage = () => {
             <thead className="bg-slate-100 dark:bg-slate-900/80 border-b dark:border-slate-700">
               <tr>
                 <th className="p-4 w-12">
-                  <input type="checkbox" checked={filtered.length > 0 && selectedStudents.length === Math.min(filtered.length, 20)} onChange={toggleSelectAll} className="w-5 h-5 rounded-lg border-slate-300 text-[#092B9C] focus:ring-[#092B9C] bg-slate-50 dark:bg-slate-700 cursor-pointer" />
+                  <input type="checkbox" checked={filtered.length > 0 && selectedStudents.length === Math.min(filtered.length, 20)} onChange={toggleSelectAll} className="w-5 h-5 rounded-lg border-slate-300 text-svci-navy focus:ring-svci-navy bg-slate-50 dark:bg-slate-700 cursor-pointer" />
                 </th>
                 <th className="p-4 font-black text-slate-600 dark:text-slate-300">Student ID</th>
                 <th className="p-4 font-black text-slate-600 dark:text-slate-300">Full Name</th>
@@ -521,7 +518,7 @@ const ValidatorStudentsPage = () => {
                 return (
                   <tr key={s.id} className={`hover:bg-slate-50 dark:hover:bg-slate-800/50 transition ${isSelected ? 'bg-blue-50 dark:bg-blue-900/20' : ''}`}>
                     <td className="p-4">
-                      <input type="checkbox" checked={isSelected} onChange={() => toggleSelection(s.id)} className="w-5 h-5 rounded-lg border-slate-300 text-[#092B9C] focus:ring-[#092B9C] bg-slate-50 dark:bg-slate-700 cursor-pointer" />
+                      <input type="checkbox" checked={isSelected} onChange={() => toggleSelection(s.id)} className="w-5 h-5 rounded-lg border-slate-300 text-svci-navy focus:ring-svci-navy bg-slate-50 dark:bg-slate-700 cursor-pointer" />
                     </td>
                     <td className="p-4 font-bold text-slate-700 dark:text-slate-200">{s.id}</td>
                     <td className="p-4 font-bold text-slate-800 dark:text-white">{s.name || `${s.firstname || ''} ${s.lastname || ''}`.trim() || '—'}</td>

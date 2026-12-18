@@ -504,26 +504,26 @@ const SignatoriesPage = () => {
   };
 
   const renderOfficeCard = (office) => (
-    <div key={office} className="relative group rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-sm hover:shadow-md transition-all duration-200 p-3 flex flex-col gap-2">
+    <div key={office} className="relative group rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-sm hover:shadow-md transition-colors duration-200 p-3 flex flex-col gap-2">
       {editingOffice === office ? (
         <div className="space-y-2 animate-fade-in">
           <input
             type="text"
             value={editingOfficeName}
             onChange={e => setEditingOfficeName(e.target.value)}
-            className="w-full p-1.5 text-xs border dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C] font-bold"
+            className="w-full p-1.5 text-xs border dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy font-bold"
             placeholder="Office name"
           />
           <select
             value={editingCategory}
             onChange={e => setEditingCategory(e.target.value)}
-            className="w-full p-1.5 text-xs border dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]"
+            className="w-full p-1.5 text-xs border dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy"
           >
             <option value="School Clearance">School Clearance</option>
             <option value="SSG Clearance">SSG Clearance</option>
           </select>
           <div className="flex gap-1">
-            <button onClick={() => handleSaveOfficeCategory(office)} className="flex-1 py-1 bg-[#092B9C] text-white text-xs font-bold rounded-lg hover:bg-blue-800 transition">Save</button>
+            <button onClick={() => handleSaveOfficeCategory(office)} className="flex-1 py-1 bg-svci-navy text-white text-xs font-bold rounded-lg hover:bg-blue-800 transition">Save</button>
             <button onClick={() => setEditingOffice(null)} className="flex-1 py-1 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold rounded-lg hover:bg-slate-300 transition">✕</button>
           </div>
         </div>
@@ -563,7 +563,7 @@ const SignatoriesPage = () => {
   return (
     <div className="space-y-8 animate-fade-in">
       <div>
-        <h2 className="text-3xl font-black text-slate-800 dark:text-white">Signatories &amp; Offices</h2>
+        <h2 className="font-academic text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Signatories &amp; Offices</h2>
         <p className="text-slate-500 dark:text-slate-400">Manage clearance offices and their assigned personnel</p>
       </div>
 
@@ -571,7 +571,7 @@ const SignatoriesPage = () => {
       <Card>
         <div className="flex justify-between items-center mb-6">
           <h3 className="font-bold text-lg text-slate-800 dark:text-white">Clearance Offices</h3>
-          <button onClick={() => setShowAddOffice(true)} className="bg-[#092B9C] text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-blue-800 transition shadow-sm">+ Add Office</button>
+          <button onClick={() => setShowAddOffice(true)} className="bg-svci-navy text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-blue-800 transition shadow-sm">+ Add Office</button>
         </div>
         {offices.length === 0 ? (
           <p className="text-slate-400 dark:text-slate-500 italic text-sm text-center py-8">No offices have been added yet. Click "Add Office" to get started.</p>
@@ -590,7 +590,7 @@ const SignatoriesPage = () => {
             
             {offices.filter(o => officeCategories[o] === 'School Clearance' || !officeCategories[o]).length > 0 && (
               <div>
-                <h4 className="flex items-center gap-2 font-black text-[10px] uppercase tracking-[0.2em] text-[#092B9C] dark:text-blue-400 mb-4 bg-blue-50 dark:bg-blue-900/20 w-fit px-3 py-1.5 rounded-lg border border-blue-100 dark:border-blue-900/30">
+                <h4 className="flex items-center gap-2 font-black text-[10px] uppercase tracking-[0.2em] text-svci-navy dark:text-blue-400 mb-4 bg-blue-50 dark:bg-blue-900/20 w-fit px-3 py-1.5 rounded-lg border border-blue-100 dark:border-blue-900/30">
                    School Clearance Offices
                 </h4>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
@@ -606,7 +606,7 @@ const SignatoriesPage = () => {
       <Card>
         <div className="flex justify-between items-center mb-6">
           <h3 className="font-bold text-lg text-slate-800 dark:text-white">Registered Accounts</h3>
-          <button onClick={() => handleOpenSigModal()} className="bg-[#092B9C] text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-sm">+ Add Account</button>
+          <button onClick={() => handleOpenSigModal()} className="bg-svci-navy text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-sm">+ Add Account</button>
         </div>
         
         <div className="bg-blue-50 dark:bg-blue-900/20 border-l-4 border-blue-500 text-blue-800 dark:text-blue-300 p-4 rounded-r-xl text-sm mb-6 flex items-start gap-3">
@@ -687,9 +687,9 @@ const SignatoriesPage = () => {
                             </span>
                           </div>
                         </td>
-                        <td className="p-4 font-mono text-xs text-slate-500">{sig.secret_key ? '••••••••' : '—'}</td>
+                        <td className="p-4 font-mono text-xs text-slate-500">••••••••</td>
                         <td className="p-4 text-center space-x-3">
-                          <button onClick={() => handleOpenSigModal(sig)} className="text-[#092B9C] dark:text-blue-400 font-bold hover:underline">Edit</button>
+                          <button onClick={() => handleOpenSigModal(sig)} className="text-svci-navy dark:text-blue-400 font-bold hover:underline">Edit</button>
                           <button onClick={() => handleDeleteSignatory(sig.id)} className="text-rose-500 font-bold hover:underline">Remove</button>
                         </td>
                       </tr>
@@ -719,10 +719,10 @@ const SignatoriesPage = () => {
                 {offices.length === 0 && <span className="text-xs italic text-slate-400">No offices currently exist.</span>}
               </div>
             </div>
-            <input type="text" placeholder="e.g. Guidance Counselor" value={newOffice} onChange={e => setNewOffice(e.target.value)} className="w-full p-3 mb-4 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
+            <input type="text" placeholder="e.g. Guidance Counselor" value={newOffice} onChange={e => setNewOffice(e.target.value)} className="w-full p-3 mb-4 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy" />
             <div className="mb-6">
               <label className="block text-xs font-bold text-slate-500 mb-1">Office Category</label>
-              <select value={newOfficeCategory} onChange={e => setNewOfficeCategory(e.target.value)} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]">
+              <select value={newOfficeCategory} onChange={e => setNewOfficeCategory(e.target.value)} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy">
                 <option value="School Clearance">School Clearance</option>
                 <option value="SSG Clearance">SSG Clearance</option>
               </select>
@@ -740,9 +740,9 @@ const SignatoriesPage = () => {
         confirmText={editingSigId ? 'Save Changes' : 'Create Account'}
       >
             <div className="space-y-4">
-              <input type="email" placeholder="Email Address" value={sigFormData.email} onChange={e => setSigFormData({...sigFormData, email: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
+              <input type="email" placeholder="Email Address" value={sigFormData.email} onChange={e => setSigFormData({...sigFormData, email: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy" />
               <div className="relative">
-                <input type={showPassword ? "text" : "password"} placeholder="Password" value={sigFormData.password} onChange={e => setSigFormData({...sigFormData, password: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C] pr-16" />
+                <input type={showPassword ? "text" : "password"} placeholder="Password" value={sigFormData.password} onChange={e => setSigFormData({...sigFormData, password: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy pr-16" />
                 <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-3.5 text-xs font-bold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200">
                   {showPassword ? "HIDE" : "SHOW"}
                 </button>
@@ -761,8 +761,8 @@ const SignatoriesPage = () => {
                     else if (newRole === 'Dept. Adviser') nextOffice = 'Department Adviser';
                     return { ...prev, role: newRole, dept_code: '', office: nextOffice };
                   });
-                }} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]">
-                  <optgroup label="Department Scoped Roles" className="font-black text-[#092B9C] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20">
+                }} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy">
+                  <optgroup label="Department Scoped Roles" className="font-black text-svci-navy dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20">
                     <option value="Dept. Dean" className="font-bold text-slate-800 dark:text-white bg-white dark:bg-slate-900">Dept. Dean</option>
                     <option value="Dept. Treasurer" className="font-bold text-slate-800 dark:text-white bg-white dark:bg-slate-900">Dept. Treasurer</option>
                     <option value="Dept. Governor" className="font-bold text-slate-800 dark:text-white bg-white dark:bg-slate-900">Dept. Governor</option>
@@ -784,7 +784,7 @@ const SignatoriesPage = () => {
                   </span>
                 </div>
               ) : (
-                <select value={sigFormData.office} onChange={e => setSigFormData({...sigFormData, office: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]">
+                <select value={sigFormData.office} onChange={e => setSigFormData({...sigFormData, office: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy">
                 <option value="" disabled>Select Office</option>
                 
                 {/* School Clearance Group */}

@@ -7,7 +7,7 @@ import { Card } from '../../components/Navigation';
 import { FormModal, ModalFooter } from '../../components/Navigation';
 import { CalendarIcon, FileCheckIcon, UserIcon, AlertTriangleIcon } from '../../icons';
 import { TablePagination } from '../../components/TablePagination';
-import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays, resolveStudentDeptCode, getDeptFilterToggleNext, isOfficeClearedForStudent, paginateList } from '../../utils/helpers';
+import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays, resolveStudentDeptCode, getDeptFilterToggleNext, isOfficeClearedForStudent, getEffectiveOfficesForStudent, paginateList } from '../../utils/helpers';
 import bcrypt from 'bcryptjs';
 
 const EditDaysModal = ({ student, onClose, onConfirm }) => {
@@ -62,7 +62,7 @@ const EditDaysModal = ({ student, onClose, onConfirm }) => {
                   type="number" 
                   value={days} 
                   onChange={e => setDays(e.target.value)}
-                  className="w-full p-4 border-2 border-slate-200 dark:border-slate-800 focus:border-[#092B9C] rounded-2xl bg-white dark:bg-slate-800 dark:text-white font-bold text-xl outline-none transition"
+                  className="w-full p-4 border-2 border-slate-200 dark:border-slate-800 focus:border-svci-navy rounded-2xl bg-white dark:bg-slate-800 dark:text-white font-bold text-xl outline-none transition"
                   placeholder="e.g. 30 or -10"
                 />
               </div>
@@ -75,8 +75,8 @@ const EditDaysModal = ({ student, onClose, onConfirm }) => {
                 <span className="font-mono font-bold text-slate-700 dark:text-slate-300">{base}</span>
               </div>
               <div className="flex justify-between text-xs font-bold pt-2 border-t dark:border-slate-700">
-                <span className={`transition-colors ${isValid ? 'text-[#092B9C] dark:text-blue-400' : 'text-rose-600'}`}>New Expiration:</span>
-                <span className={`font-mono transition-colors ${isValid ? 'text-[#092B9C] dark:text-blue-400' : 'text-rose-600'}`}>{newExp}</span>
+                <span className={`transition-colors ${isValid ? 'text-svci-navy dark:text-blue-400' : 'text-rose-600'}`}>New Expiration:</span>
+                <span className={`font-mono transition-colors ${isValid ? 'text-svci-navy dark:text-blue-400' : 'text-rose-600'}`}>{newExp}</span>
               </div>
             </div>
           </div>
@@ -104,7 +104,6 @@ const EditClearanceModal = ({ student, offices, onClose, onConfirm }) => {
 
     // 2. Otherwise, check if this office is department-scoped for this student
     const isDeptScoped = (signatories || []).some(sig => 
-      ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(sig.role) &&
       sig.office === o &&
       (sig.dept_code || '').trim().toUpperCase() === sDept
     );
@@ -204,7 +203,7 @@ const EditClearanceModal = ({ student, offices, onClose, onConfirm }) => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5 mb-8 max-h-[55vh] overflow-y-auto p-1 custom-scrollbar">
             {offices.map(o => (
-              <div key={o} onClick={() => toggleSelectOffice(o)} className={`relative flex flex-col justify-between p-5 rounded-3xl border-2 cursor-pointer transition-all duration-200 hover:-translate-y-1 hover:shadow-lg ${selectedOffices.includes(o) ? 'border-purple-400 shadow-[0_0_20px_rgba(168,85,247,0.15)] bg-purple-50/40 dark:bg-purple-900/20' : clearances[o] ? 'border-emerald-200 bg-white dark:bg-slate-800 dark:border-slate-700 shadow-sm' : 'border-slate-200 bg-white dark:bg-slate-800 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 shadow-sm'}`}>
+              <div key={o} onClick={() => toggleSelectOffice(o)} className={`relative flex flex-col justify-between p-5 rounded-3xl border-2 cursor-pointer transition-colors duration-200 hover:-translate-y-1 hover:shadow-lg ${selectedOffices.includes(o) ? 'border-purple-400 shadow-[0_0_20px_rgba(168,85,247,0.15)] bg-purple-50/40 dark:bg-purple-900/20' : clearances[o] ? 'border-emerald-200 bg-white dark:bg-slate-800 dark:border-slate-700 shadow-sm' : 'border-slate-200 bg-white dark:bg-slate-800 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 shadow-sm'}`}>
                  <div className="absolute top-4 right-4">
                     <input type="checkbox" checked={selectedOffices.includes(o)} readOnly className="w-5 h-5 rounded-lg border-slate-300 text-purple-600 focus:ring-purple-500 bg-slate-50 dark:bg-slate-700 cursor-pointer pointer-events-none transition-colors" />
                  </div>
@@ -216,7 +215,7 @@ const EditClearanceModal = ({ student, offices, onClose, onConfirm }) => {
                  <div className="mt-auto">
                    <button 
                      onClick={(e) => { e.stopPropagation(); setClearances(prev => ({...prev, [o]: !prev[o]})) }} 
-                     className={`w-full py-3 rounded-xl text-sm font-black transition-all border-b-4 ${clearances[o] ? 'bg-emerald-100 border-emerald-300 text-emerald-800 dark:bg-emerald-900/30 dark:border-emerald-700/50 dark:text-emerald-400 hover:bg-emerald-200 hover:-translate-y-0.5' : 'bg-slate-100 border-slate-300 text-slate-600 dark:bg-slate-700 dark:border-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600 hover:-translate-y-0.5'}`}
+                     className={`w-full py-3 rounded-xl text-sm font-black transition-colors border-b-4 ${clearances[o] ? 'bg-emerald-100 border-emerald-300 text-emerald-800 dark:bg-emerald-900/30 dark:border-emerald-700/50 dark:text-emerald-400 hover:bg-emerald-200 hover:-translate-y-0.5' : 'bg-slate-100 border-slate-300 text-slate-600 dark:bg-slate-700 dark:border-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600 hover:-translate-y-0.5'}`}
                    >
                      {clearances[o] ? '✓ Cleared' : 'Pending'}
                    </button>
@@ -240,18 +239,9 @@ const StudentsPage = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 15;
 
-  const getEffectiveOfficesForStudent = (student) => {
-    const sCode = resolveStudentDeptCode(student, departments).toLowerCase();
-    const deptOff = (signatories || [])
-      .filter(sig => ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(sig.role) && (sig.dept_code || '').trim().toLowerCase() === sCode)
-      .map(sig => sig.office)
-      .filter(Boolean);
-    return [...new Set([...(offices || []), ...deptOff])];
-  };
-
   const getDerivedClearanceStatus = (student) => {
     const resolvedDept = resolveStudentDeptCode(student, departments);
-    const allOff = getEffectiveOfficesForStudent(student);
+    const allOff = getEffectiveOfficesForStudent(student, offices, departments, signatories);
     if (allOff.length === 0) return 'Pending';
     const allCleared = allOff.every(o => isOfficeClearedForStudent(student.office_clearances, o, resolvedDept));
     return allCleared ? 'Cleared' : 'Pending';
@@ -529,7 +519,10 @@ const StudentsPage = () => {
     const d = new Date(base);
     d.setDate(d.getDate() + days);
     const newExp = d.toISOString().split('T')[0];
-    const updatePayload = { expiration_date: newExp, account_status: 'Active' };
+    const isDeactivated = student.account_status === 'Deactivated';
+    const updatePayload = isDeactivated
+      ? { expiration_date: newExp }
+      : { expiration_date: newExp, account_status: 'Active' };
     
     const rollback = [...students];
     setStudents(students.map(s => s.id === student.id ? { ...s, ...updatePayload } : s));
@@ -541,8 +534,8 @@ const StudentsPage = () => {
       return showToast('Failed: ' + error.message, 'error');
     }
     
-    showToast(`Expiration extended to ${newExp}!`);
-    logAction(currentUser, 'Extended Expiration', `Extended ${student.name}'s account to ${newExp}`);
+    showToast(isDeactivated ? `Expiration updated to ${newExp} (account remains deactivated).` : `Expiration updated to ${newExp}!`);
+    logAction(currentUser, 'Updated Expiration', `Updated ${student.name}'s expiration date to ${newExp}`);
   };
 
   const handleConfirmClearance = async (student, newClearances) => {
@@ -559,25 +552,25 @@ const StudentsPage = () => {
     }
     
     showToast(`Clearance updated for ${student.name}!`);
-    logAction(currentUser, 'Edited Clearance', `Superadmin manually updated clearance map for ${student.name}`);
+    logAction(currentUser, 'Edited Clearance', `${currentUser?.role || 'Admin'} manually updated clearance map for ${student.name}`);
   };
 
 
   return (
     <Card className="min-h-full h-fit relative">
       <div className="flex justify-between items-center mb-6 flex-wrap gap-3">
-        <h2 className="text-2xl font-black text-slate-800 dark:text-white">Student Masterlist</h2>
+        <h2 className="font-academic text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Student Masterlist</h2>
         <div className="flex items-center gap-2 flex-wrap">
 
           <button onClick={exportToExcel} className="bg-emerald-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-emerald-700 transition shadow-md flex items-center gap-2 text-sm">
             Export Excel
           </button>
-          <button onClick={() => handleOpenModal()} className="bg-[#092B9C] text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-md">+ Add Student</button>
+          <button onClick={() => handleOpenModal()} className="bg-svci-navy text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-md">+ Add Student</button>
         </div>
       </div>
 
       <div className="flex flex-col gap-5 mb-6">
-        <input type="text" placeholder="Search records by Student ID or Name..." value={search} onChange={(e) => setSearch(e.target.value)} className="p-3 border border-slate-300 dark:border-slate-600 rounded-xl text-sm w-full bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C] shadow-sm transition" />
+        <input type="text" placeholder="Search records by Student ID or Name..." value={search} onChange={(e) => setSearch(e.target.value)} className="p-3 border border-slate-300 dark:border-slate-600 rounded-xl text-sm w-full bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy shadow-sm transition" />
         
         <div className="bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border dark:border-slate-700/50 space-y-3">
           {/* Row 1: Status + Year Level */}
@@ -587,7 +580,7 @@ const StudentsPage = () => {
               <div className="flex gap-1.5">
                 {['Pending', 'Cleared'].map(f => (
                   <button key={f} onClick={() => toggleFilter(setActiveStatusFilters, activeStatusFilters, f)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-black uppercase tracking-wide transition-all border-2 ${activeStatusFilters.includes(f) ? (f === 'Cleared' ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-amber-500 text-white border-amber-600') : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`}>
+                    className={`px-2.5 py-1 rounded-md text-xs font-black uppercase tracking-wide transition-colors border-2 ${activeStatusFilters.includes(f) ? (f === 'Cleared' ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-amber-500 text-white border-amber-600') : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`}>
                     {f}
                   </button>
                 ))}
@@ -598,7 +591,7 @@ const StudentsPage = () => {
               <div className="flex flex-wrap gap-1.5">
                 {yearLevels.map(y => (
                   <button key={y} onClick={() => toggleFilter(setActiveYearFilters, activeYearFilters, y)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-black transition-all border-2 ${activeYearFilters.includes(y) ? 'bg-[#092B9C] text-white border-blue-800' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`}>
+                    className={`px-2.5 py-1 rounded-md text-xs font-black transition-colors border-2 ${activeYearFilters.includes(y) ? 'bg-svci-navy text-white border-blue-800' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`}>
                     {y}
                   </button>
                 ))}
@@ -614,7 +607,7 @@ const StudentsPage = () => {
               <div className="grid grid-cols-3 gap-1">
                 {courses.map(c => (
                   <button key={c.id} onClick={() => toggleFilter(setActiveCourseFilters, activeCourseFilters, c.code)}
-                    className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-all border-2 truncate ${activeCourseFilters.includes(c.code) ? 'bg-[#092B9C] text-white border-blue-800' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`} title={c.name}>
+                    className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-colors border-2 truncate ${activeCourseFilters.includes(c.code) ? 'bg-svci-navy text-white border-blue-800' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`} title={c.name}>
                     {c.code}
                   </button>
                 ))}
@@ -626,7 +619,7 @@ const StudentsPage = () => {
               <div className="grid grid-cols-3 gap-1">
                 {departments.map(d => (
                   <button key={d.id} onClick={() => toggleDeptFilter(d.code)}
-                    className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-all border-2 truncate ${activeDeptFilters.includes(d.code) ? 'bg-violet-600 text-white border-violet-700' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`} title={d.name}>
+                    className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-colors border-2 truncate ${activeDeptFilters.includes(d.code) ? 'bg-violet-600 text-white border-violet-700' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`} title={d.name}>
                     {d.code}
                   </button>
                 ))}
@@ -637,7 +630,7 @@ const StudentsPage = () => {
         </div>
       </div>
 
-      <div className={`w-full border dark:border-slate-700 rounded-lg shadow-sm overflow-x-auto overflow-y-visible custom-scrollbar transition-all duration-300 ${activeDropdown ? 'pb-[260px]' : ''}`}>
+      <div className={`w-full border dark:border-slate-700 rounded-lg shadow-sm overflow-x-auto overflow-y-visible custom-scrollbar transition-colors duration-300 ${activeDropdown ? 'pb-[260px]' : ''}`}>
         <table className="w-full text-left text-base min-w-[1200px]">
           <thead className="bg-slate-100 dark:bg-slate-900/80 border-b dark:border-slate-700 text-slate-800 dark:text-slate-200">
             <tr><th className="p-4">ID</th><th className="p-4 " style={{ minWidth: '200px' }}>Name</th><th className="p-4">Course</th><th className="p-4">Year Level</th><th className="p-4">Department</th><th className="p-4">Clearance</th><th className="p-4">Account</th><th className="p-4">Expiration</th><th className="p-4">Remaining</th><th className="p-4 text-center">Actions</th></tr>
@@ -659,13 +652,9 @@ const StudentsPage = () => {
                  </td>
                  <td className="p-4">
                    {(() => {
-                     // Build per-student effective offices (global + dept-scoped)
+                      // Build per-student effective offices (global + dept-scoped, ROTC/CWTS filtered by year level)
                       const resolvedDept = resolveStudentDeptCode(student, departments);
-                      let allOff = getEffectiveOfficesForStudent(student);
-                      const isFirstYear = (student.yearLevel || '').trim().toLowerCase().includes('1st') || (student.yearLevel || '').trim() === '1';
-                      if (!isFirstYear) {
-                        allOff = allOff.filter(o => o !== 'ROTC/CWTS');
-                      }
+                      const allOff = getEffectiveOfficesForStudent(student, offices, departments, signatories);
                       const signedCount = allOff.filter(o => isOfficeClearedForStudent(student.office_clearances, o, resolvedDept)).length;
                       const total = allOff.length;
                       const percentage = total === 0 ? 0 : Math.round((signedCount / total) * 100);
@@ -677,7 +666,7 @@ const StudentsPage = () => {
                            {percentage}%
                          </span>
                          <div className="flex-1 h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                           <div className={`h-full rounded-full transition-all duration-500 ${barColor}`} style={{ width: `${percentage}%` }}></div>
+                           <div className={`h-full rounded-full transition-colors duration-500 ${barColor}`} style={{ width: `${percentage}%` }}></div>
                          </div>
                        </div>
                      );
@@ -742,11 +731,7 @@ const StudentsPage = () => {
       />
 
       {clearanceModal && (() => {
-        let effectiveOffices = getEffectiveOfficesForStudent(clearanceModal);
-        const isFirstYear = (clearanceModal.yearLevel || '').trim().toLowerCase().includes('1st') || (clearanceModal.yearLevel || '').trim() === '1';
-        if (!isFirstYear) {
-          effectiveOffices = effectiveOffices.filter(o => o !== 'ROTC/CWTS');
-        }
+        const effectiveOffices = getEffectiveOfficesForStudent(clearanceModal, offices, departments, signatories);
         return <EditClearanceModal student={clearanceModal} offices={effectiveOffices} onClose={() => setClearanceModal(null)} onConfirm={handleConfirmClearance} />;
       })()}
 
@@ -768,20 +753,20 @@ const StudentsPage = () => {
                 {!editingId && (
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-black uppercase text-slate-500 mb-1.5">School ID</label>
-                    <input type="text" placeholder="Enter strictly unique ID..." value={formData.id} onChange={e => setFormData({ ...formData, id: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-[#092B9C] focus:ring-1 focus:ring-[#092B9C] transition shadow-sm font-medium" />
+                    <input type="text" placeholder="Enter strictly unique ID..." value={formData.id} onChange={e => setFormData({ ...formData, id: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-svci-navy focus:ring-1 focus:ring-svci-navy transition shadow-sm font-medium" />
                   </div>
                 )}
                 <div>
                   <label className="block text-xs font-black uppercase text-slate-500 mb-1.5">First Name</label>
-                  <input type="text" placeholder="First Name" value={formData.firstname} onChange={e => setFormData({ ...formData, firstname: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-[#092B9C] focus:ring-1 focus:ring-[#092B9C] transition shadow-sm font-medium" />
+                  <input type="text" placeholder="First Name" value={formData.firstname} onChange={e => setFormData({ ...formData, firstname: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-svci-navy focus:ring-1 focus:ring-svci-navy transition shadow-sm font-medium" />
                 </div>
                 <div>
                   <label className="block text-xs font-black uppercase text-slate-500 mb-1.5">Last Name</label>
-                  <input type="text" placeholder="Last Name" value={formData.lastname} onChange={e => setFormData({ ...formData, lastname: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-[#092B9C] focus:ring-1 focus:ring-[#092B9C] transition shadow-sm font-medium" />
+                  <input type="text" placeholder="Last Name" value={formData.lastname} onChange={e => setFormData({ ...formData, lastname: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-svci-navy focus:ring-1 focus:ring-svci-navy transition shadow-sm font-medium" />
                 </div>
                 <div className="sm:col-span-2 mt-[-4px]">
                   <label className="block text-xs font-black uppercase text-slate-500 mb-1.5">Middle Name <span className="text-[10px] text-slate-400 font-normal lowercase">(Optional)</span></label>
-                  <input type="text" placeholder="Middle Name" value={formData.middlename} onChange={e => setFormData({ ...formData, middlename: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-[#092B9C] focus:ring-1 focus:ring-[#092B9C] transition shadow-sm font-medium" />
+                  <input type="text" placeholder="Middle Name" value={formData.middlename} onChange={e => setFormData({ ...formData, middlename: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-svci-navy focus:ring-1 focus:ring-svci-navy transition shadow-sm font-medium" />
                 </div>
               </div>
 
@@ -789,7 +774,7 @@ const StudentsPage = () => {
               <div className="grid grid-cols-1 gap-4">
                 <div>
                   <label className="block text-xs font-black uppercase text-slate-500 mb-1.5">Gender</label>
-                  <select value={formData.gender} onChange={e => setFormData({ ...formData, gender: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-[#092B9C] focus:ring-1 focus:ring-[#092B9C] transition shadow-sm font-medium">
+                  <select value={formData.gender} onChange={e => setFormData({ ...formData, gender: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:border-svci-navy focus:ring-1 focus:ring-svci-navy transition shadow-sm font-medium">
                     <option value="">Select Gender</option><option value="Male">Male</option><option value="Female">Female</option>
                   </select>
                 </div>

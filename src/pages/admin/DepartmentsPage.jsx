@@ -173,10 +173,10 @@ const DepartmentsPage = () => {
     <div className="space-y-8 animate-fade-in">
       <div className="flex justify-between items-center">
         <div>
-          <h2 className="text-3xl font-black text-slate-800 dark:text-white">Department Configuration</h2>
+          <h2 className="font-academic text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Department Configuration</h2>
           <p className="text-slate-500 dark:text-slate-400">Manage departments and assign courses mapped to them</p>
         </div>
-        <button type="button" onClick={() => handleOpenModal()} className="bg-[#092B9C] text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-md">+ Add Department</button>
+        <button type="button" onClick={() => handleOpenModal()} className="bg-svci-navy text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-md">+ Add Department</button>
       </div>
 
       <div className="w-full border dark:border-slate-700 rounded-lg shadow-sm bg-white dark:bg-slate-900/80 overflow-hidden">
@@ -202,7 +202,7 @@ const DepartmentsPage = () => {
                       <span className="text-xs text-slate-400 italic">None</span>
                     ) : (
                       (d.assignedCourses || []).map(c => (
-                        <span key={c} className="inline-flex items-center shrink-0 bg-blue-50 text-[#092B9C] dark:bg-blue-900/30 dark:text-blue-300 px-2 py-0.5 rounded text-[10px] font-black border border-blue-100 dark:border-blue-800 whitespace-nowrap">
+                        <span key={c} className="inline-flex items-center shrink-0 bg-blue-50 text-svci-navy dark:bg-blue-900/30 dark:text-blue-300 px-2 py-0.5 rounded text-[10px] font-black border border-blue-100 dark:border-blue-800 whitespace-nowrap">
                           {c}
                         </span>
                       ))
@@ -212,7 +212,7 @@ const DepartmentsPage = () => {
                 <td className="p-4">
                   <div className="flex gap-2 justify-center">
                     <button type="button" onClick={() => handleOpenAssignModal(d)} title="Assign Courses" className="py-1.5 px-3 text-xs font-bold rounded-lg bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition">Assign</button>
-                    <button type="button" onClick={() => handleOpenModal(d)} title="Edit" className="py-1.5 px-3 text-xs font-bold rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-blue-50 hover:text-[#092B9C] dark:hover:bg-blue-900/30 dark:hover:text-blue-400 transition">Edit</button>
+                    <button type="button" onClick={() => handleOpenModal(d)} title="Edit" className="py-1.5 px-3 text-xs font-bold rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-blue-50 hover:text-svci-navy dark:hover:bg-blue-900/30 dark:hover:text-blue-400 transition">Edit</button>
                     <button type="button" onClick={() => handleDelete(d)} title="Delete" className="py-1.5 px-3 text-xs font-bold rounded-lg bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/40 transition">Del</button>
                   </div>
                 </td>
@@ -240,11 +240,11 @@ const DepartmentsPage = () => {
               <div className="space-y-4">
                 <div>
                   <label className="block text-xs font-black uppercase text-slate-500 mb-1.5">Short Code</label>
-                  <input type="text" placeholder="e.g. CCS, CENG" value={deptCode} onChange={e => setDeptCode(e.target.value.toUpperCase())} autoFocus className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
+                  <input type="text" placeholder="e.g. CCS, CENG" value={deptCode} onChange={e => setDeptCode(e.target.value.toUpperCase())} autoFocus className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy" />
                 </div>
                 <div>
                   <label className="block text-xs font-black uppercase text-slate-500 mb-1.5">Full Name</label>
-                  <input type="text" placeholder="e.g. College of Computer Studies" value={deptName} onChange={e => setDeptName(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSaveDept()} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
+                  <input type="text" placeholder="e.g. College of Computer Studies" value={deptName} onChange={e => setDeptName(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSaveDept()} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy" />
                 </div>
               </div>
       </FormModal>
@@ -280,12 +280,12 @@ const DepartmentsPage = () => {
                           type="button"
                           onClick={() => !isTaken && handleToggleAssign(c.code)}
                           disabled={isTaken}
-                          className={`relative flex flex-row items-center gap-3 px-4 py-3 rounded-xl border-2 text-xs font-bold transition-all duration-150 text-left w-full
+                          className={`relative flex flex-row items-center gap-3 px-4 py-3 rounded-xl border-2 text-xs font-bold transition-colors duration-150 text-left w-full
                             ${isTaken
                               ? 'bg-slate-100 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-600 cursor-not-allowed opacity-60'
                               : isAssignedHere
                                 ? 'bg-emerald-50 dark:bg-emerald-900/30 border-emerald-400 dark:border-emerald-600 text-emerald-800 dark:text-emerald-300 shadow-sm'
-                                : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#092B9C] hover:bg-blue-50 dark:hover:border-blue-500 dark:hover:bg-blue-900/20'
+                                : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-svci-navy hover:bg-blue-50 dark:hover:border-blue-500 dark:hover:bg-blue-900/20'
                             }`}
                         >
                           <BookIcon className="w-4 h-4 shrink-0" />

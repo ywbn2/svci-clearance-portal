@@ -185,7 +185,7 @@ const ValidatorsPage = () => {
     <div className="space-y-8 animate-fade-in">
       <div className="flex justify-between items-center">
         <div>
-          <h2 className="text-3xl font-black text-slate-800 dark:text-white">Validators</h2>
+          <h2 className="font-academic text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Validators</h2>
           <p className="text-slate-500 dark:text-slate-400">Manage validator accounts and their assigned offices</p>
         </div>
         <button onClick={() => handleOpenModal()} className="bg-cyan-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-cyan-700 transition shadow-md">
@@ -268,9 +268,9 @@ const ValidatorsPage = () => {
                             </span>
                           </div>
                         </td>
-                        <td className="p-4 font-mono text-xs text-slate-500">{user.secret_key ? '••••••••' : '—'}</td>
+                        <td className="p-4 font-mono text-xs text-slate-500">••••••••</td>
                         <td className="p-4 text-center space-x-3">
-                          <button onClick={() => handleOpenModal(user)} className="text-[#092B9C] dark:text-blue-400 font-bold hover:underline">Edit</button>
+                          <button onClick={() => handleOpenModal(user)} className="text-svci-navy dark:text-blue-400 font-bold hover:underline">Edit</button>
                           <button onClick={() => handleDelete(user.id)} className="text-rose-500 font-bold hover:underline">Delete</button>
                         </td>
                       </tr>
@@ -311,7 +311,7 @@ const ValidatorsPage = () => {
                     onChange={e => handleRoleChange(e.target.value)}
                     className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500"
                   >
-                    <optgroup label="Department Scoped Roles" className="font-black text-[#092B9C] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20">
+                    <optgroup label="Department Scoped Roles" className="font-black text-svci-navy dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20">
                       <option value="Dept. Dean" className="font-bold text-slate-800 dark:text-white bg-white dark:bg-slate-900">Dept. Dean</option>
                       <option value="Dept. Treasurer" className="font-bold text-slate-800 dark:text-white bg-white dark:bg-slate-900">Dept. Treasurer</option>
                       <option value="Dept. Governor" className="font-bold text-slate-800 dark:text-white bg-white dark:bg-slate-900">Dept. Governor</option>

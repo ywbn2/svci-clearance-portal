@@ -9,7 +9,7 @@ import { EyeIcon, EyeOffIcon } from '../../icons';
 
 const RequirementsPage = () => {
   const { currentUser, requirements, setRequirements, showToast, showConfirm, logAction, offices, triggerGlobalSync, userPassword, setUserPassword } = useContext(AppContext);
-  const isAdmin = currentUser?.roleType !== 'Signatory' && currentUser?.roleType !== 'Student';
+  const isAdmin = currentUser?.roleType === 'Admin';
 
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -28,7 +28,7 @@ const RequirementsPage = () => {
     triggerGlobalSync();
   }, []);
 
-  const isDeptScoped = !isAdmin && ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'].includes(currentUser?.role);
+  const isDeptScoped = !isAdmin && !!(currentUser?.dept_code || '').trim();
 
   const officeReqs = requirements.filter(r => {
     if (isAdmin) return selectedOfficeFilter === 'All' ? true : r.office === selectedOfficeFilter;
@@ -119,7 +119,7 @@ const RequirementsPage = () => {
       setRequirements(prev => prev.map(r => r.id === editingId ? { ...r, title: autoTitle, description: formData.description, mandatory: formData.mandatory, office: isAdmin ? formData.office : existingReq?.office } : r));
       triggerGlobalSync();
       showToast("Requirement updated globally!");
-      logAction(currentUser, 'Edited Requirement', `Updated: "${formData.title}" in ${assignedOffice} office`);
+      logAction(currentUser, 'Edited Requirement', `Updated: "${autoTitle}" in ${assignedOffice} office`);
     } else {
       // Call secure RPC function for posting requirement (dual-path: immediate response + Realtime broadcast)
       const { data, error } = await supabase.rpc('post_new_requirement_secure', {
@@ -222,32 +222,32 @@ const RequirementsPage = () => {
 
   return (
     <div className="space-y-8 animate-fade-in">
-      <div className="flex flex-col md:flex-row md:justify-between md:items-end gap-4 p-4 border border-[#092B9C]/20 bg-[#092B9C]/5 dark:bg-blue-900/10 rounded-xl">
+      <div className="flex flex-col md:flex-row md:justify-between md:items-end gap-4 p-4 border border-svci-navy/20 bg-svci-navy/5 dark:bg-blue-900/10 rounded-xl">
         <div>
-          <h2 className="text-3xl font-black text-slate-800 dark:text-white uppercase tracking-tight">
+          <h2 className="font-academic text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight uppercase tracking-tight">
             {isAdmin ? (selectedOfficeFilter === 'All' ? 'Global Requirements' : `${selectedOfficeFilter} Requirements`) : `${currentUser?.office} Requirements`}
           </h2>
-          <p className="text-slate-500 dark:text-slate-400 font-bold mt-1">Design clearance tasks that automatically block student records from clearing.</p>
+          <p className="text-slate-500 dark:text-slate-400 font-medium mt-1">Post office clearance instructions and required documents for students.</p>
         </div>
         <div className="flex flex-col sm:flex-row gap-3">
               {/* Admin sees all distinct offices from requirements, not just the global list */}
             {isAdmin && (
-            <select value={selectedOfficeFilter} onChange={(e) => setSelectedOfficeFilter(e.target.value)} className="p-3 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-xl font-bold text-slate-700 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C] shadow-sm cursor-pointer">
+            <select value={selectedOfficeFilter} onChange={(e) => setSelectedOfficeFilter(e.target.value)} className="p-3 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-xl font-bold text-slate-700 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy shadow-sm cursor-pointer">
               <option value="All">All Offices</option>
               {[...new Set(requirements.map(r => r.office).filter(Boolean))].sort().map(o => <option key={o} value={o}>{o}</option>)}
             </select>
           )}
-          <button onClick={() => handleOpenModal()} className="bg-[#092B9C] text-white px-6 py-3 rounded-xl font-bold hover:bg-blue-800 transition shadow-lg whitespace-nowrap">+ Add Requirement</button>
+          <button onClick={() => handleOpenModal()} className="bg-svci-navy text-white px-6 py-3 rounded-xl font-bold hover:bg-blue-800 transition shadow-lg whitespace-nowrap">+ Add Requirement</button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {officeReqs.map(r => (
-          <Card key={r.id} className="border-l-4 border-[#092B9C] flex flex-col justify-between shadow-md">
+          <Card key={r.id} className="border-l-4 border-svci-navy flex flex-col justify-between shadow-md">
             <div>
               <div className="flex justify-between items-start mb-2">
                 <h3 className="font-black text-xl text-slate-800 dark:text-white">
-                  {isAdmin && <span className="text-[#092B9C] dark:text-blue-500 text-xs block mb-1 uppercase tracking-widest">{r.office} {r.author && `• Posted by ${r.author}`}</span>}
+                  {isAdmin && <span className="text-svci-navy dark:text-blue-500 text-xs block mb-1 uppercase tracking-widest">{r.office} {r.author && `• Posted by ${r.author}`}</span>}
                   {r.title}
                 </h3>
                 {r.mandatory && <span className="bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400 text-xs font-black uppercase px-3 py-1 rounded shadow-sm">Mandatory</span>}
@@ -255,8 +255,14 @@ const RequirementsPage = () => {
               <p className="text-slate-600 dark:text-slate-400 mb-6 font-medium leading-relaxed">{r.description}</p>
             </div>
             <div className="flex gap-4 pt-4 border-t dark:border-slate-700/50">
-              <button onClick={() => handleOpenModal(r)} className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg font-bold hover:bg-slate-200 transition border dark:border-slate-700">Edit Info</button>
-              <button onClick={() => handleDelete(r.id)} className="px-4 py-2 bg-rose-50 dark:bg-rose-900/20 text-rose-600 rounded-lg font-bold hover:bg-rose-100 transition border border-rose-200 dark:border-rose-900/50">Delete Task</button>
+              {(isAdmin || r.author === currentUser?.email) ? (
+                <>
+                  <button onClick={() => handleOpenModal(r)} className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg font-bold hover:bg-slate-200 transition border dark:border-slate-700">Edit Info</button>
+                  <button onClick={() => handleDelete(r.id)} className="px-4 py-2 bg-rose-50 dark:bg-rose-900/20 text-rose-600 rounded-lg font-bold hover:bg-rose-100 transition border border-rose-200 dark:border-rose-900/50">Delete Task</button>
+                </>
+              ) : (
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Posted by {r.author || 'Administrator'} (read-only)</span>
+              )}
             </div>
           </Card>
         ))}
@@ -281,7 +287,7 @@ const RequirementsPage = () => {
               {isAdmin && (
                 <div>
                   <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-1">Assign to Office <span className="text-rose-500">*</span></label>
-                  <select value={formData.office} onChange={e=>setFormData({...formData, office: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]">
+                  <select value={formData.office} onChange={e=>setFormData({...formData, office: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy">
                     <option value="" disabled>Select Office</option>
                     {offices.map(o => <option key={o} value={o}>{o}</option>)}
                   </select>
@@ -290,11 +296,11 @@ const RequirementsPage = () => {
 
               <div>
                 <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-1">Elaborate Description</label>
-                <textarea placeholder="Detailed instructions for the student..." value={formData.description} onChange={e=>setFormData({...formData, description: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C] min-h-[120px]"></textarea>
+                <textarea placeholder="Detailed instructions for the student..." value={formData.description} onChange={e=>setFormData({...formData, description: e.target.value})} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy min-h-[120px]"></textarea>
               </div>
               <label className="flex items-center gap-3 cursor-pointer p-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 rounded-xl transition shadow-sm">
-                <input type="checkbox" checked={formData.mandatory} onChange={e=>setFormData({...formData, mandatory: e.target.checked})} className="w-5 h-5 rounded border-slate-300 text-[#092B9C] focus:ring-[#092B9C] bg-white cursor-pointer" />
-                <span className="font-bold text-slate-700 dark:text-slate-300 cursor-pointer">Strict Mandatory Blocker</span>
+                <input type="checkbox" checked={formData.mandatory} onChange={e=>setFormData({...formData, mandatory: e.target.checked})} className="w-5 h-5 rounded border-slate-300 text-svci-navy focus:ring-svci-navy bg-white cursor-pointer" />
+                <span className="font-bold text-slate-700 dark:text-slate-300 cursor-pointer">Mark as Required (highlighted to students)</span>
               </label>
 
               <div>
@@ -309,7 +315,7 @@ const RequirementsPage = () => {
                       if (pwError) setPwError('');
                     }}
                     onKeyDown={e => e.key === 'Enter' && handleSave()}
-                    className="w-full p-3 pr-12 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]"
+                    className="w-full p-3 pr-12 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy"
                   />
                   <button 
                     type="button" 
@@ -319,7 +325,7 @@ const RequirementsPage = () => {
                     onTouchStart={(e) => { e.preventDefault(); setShowFormPassword(true); }}
                     onTouchEnd={() => setShowFormPassword(false)}
                     onContextMenu={(e) => e.preventDefault()}
-                    className="absolute right-4 top-3.5 text-slate-500 hover:text-[#092B9C] dark:text-slate-400 dark:hover:text-blue-400 select-none cursor-pointer"
+                    className="absolute right-4 top-3.5 text-slate-500 hover:text-svci-navy dark:text-slate-400 dark:hover:text-blue-400 select-none cursor-pointer"
                   >
                     {showFormPassword ? <EyeOffIcon className="w-5 h-5" /> : <EyeIcon className="w-5 h-5" />}
                   </button>
@@ -349,7 +355,7 @@ const RequirementsPage = () => {
                       value={pwInput} 
                       onChange={e => setPwInput(e.target.value)} 
                       onKeyDown={e => e.key === 'Enter' && handleConfirmPassword()}
-                      className="w-full p-3 pr-12 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" 
+                      className="w-full p-3 pr-12 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy" 
                       placeholder="Enter your account password"
                       autoFocus
                     />
@@ -361,7 +367,7 @@ const RequirementsPage = () => {
                       onTouchStart={(e) => { e.preventDefault(); setShowDeletePassword(true); }}
                       onTouchEnd={() => setShowDeletePassword(false)}
                       onContextMenu={(e) => e.preventDefault()}
-                      className="absolute right-4 top-3.5 text-slate-500 hover:text-[#092B9C] dark:text-slate-400 dark:hover:text-blue-400 select-none cursor-pointer"
+                      className="absolute right-4 top-3.5 text-slate-500 hover:text-svci-navy dark:text-slate-400 dark:hover:text-blue-400 select-none cursor-pointer"
                     >
                       {showDeletePassword ? <EyeOffIcon className="w-5 h-5" /> : <EyeIcon className="w-5 h-5" />}
                     </button>

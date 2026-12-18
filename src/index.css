@@ -1,111 +1,169 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800;900&display=swap');
+/* Hallmark · checked: 2026-12-19 · genre: modern-minimal · shape: app screen
+ * built: the project · redesign: polish · v2.0.0 */
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap');
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --color-svci-navy: #092B9C;
+  --color-svci-navy-deep: #072075;
+  --color-svci-navy-hover: #0C36BF;
+  --color-svci-navy-dark: #081023;
+  --color-svci-gold: #C89B3C;
+  --color-svci-gold-light: #E9D49B;
+  --color-svci-gold-soft: #FBF6EA;
+  --color-svci-canvas: #F7F8FA;
+  --color-svci-canvas-dark: #0B1120;
+  --color-svci-surface: #FFFFFF;
+  --color-svci-surface-dark: #0F172A;
+  --color-svci-border: #E2E8F0;
+  --color-svci-border-dark: #1E293B;
+  --color-svci-ink: #0F172A;
+  --color-svci-ink-dark: #F1F5F9;
+  --color-svci-muted: #475569;
+  --color-svci-muted-dark: #94A3B8;
+  --color-svci-focus-dark: #60A5FA;
+  --color-svci-scroll-track: rgba(255, 255, 255, 0.04);
+  --color-svci-scroll-thumb: rgba(255, 255, 255, 0.25);
+  --color-svci-scroll-thumb-hover: rgba(255, 255, 255, 0.42);
+  --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-academic: 'Source Serif 4', Georgia, "Times New Roman", serif;
+  --font-print: "Times New Roman", Times, serif;
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-modal: 0 24px 60px rgba(15, 23, 42, 0.22);
+}
+
+:root {
+  --svci-bg: var(--color-svci-canvas);
+  --svci-fg: var(--color-svci-ink);
+  --svci-focus: var(--color-svci-navy);
+}
+
+.dark {
+  --svci-bg: var(--color-svci-canvas-dark);
+  --svci-fg: var(--color-svci-ink-dark);
+  --svci-focus: var(--color-svci-focus-dark);
+}
+
 @layer base {
+  html, body {
+    overflow-x: clip;
+    background-color: var(--svci-bg);
+    color: var(--svci-fg);
+  }
+
   html {
-    font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--svci-focus);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled):active {
+    transform: translateY(1px);
   }
 }
 
+.font-academic {
+  font-family: var(--font-academic);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.4s ease-out forwards;
+  animation: fadeIn 0.28s ease-out forwards;
 }
 
 @keyframes toastSlideIn {
-  0% {
+  from {
     opacity: 0;
-    transform: translateY(-140%) scale(0.82);
-    filter: blur(10px);
+    transform: translateY(-16px) scale(0.98);
   }
-  50% {
-    opacity: 1;
-    transform: translateY(10px) scale(1.04);
-    filter: blur(0);
-  }
-  70% {
-    transform: translateY(-5px) scale(0.98);
-  }
-  100% {
+  to {
     opacity: 1;
     transform: translateY(0) scale(1);
-    filter: blur(0);
   }
 }
 
 .animate-toast {
-  animation: toastSlideIn 0.65s cubic-bezier(0.22, 1.25, 0.36, 1) forwards;
+  animation: toastSlideIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @keyframes toastSlideOut {
-  0% {
+  from {
     opacity: 1;
     transform: translateY(0) scale(1);
-    filter: blur(0);
   }
-  100% {
+  to {
     opacity: 0;
-    transform: translateY(-90%) scale(0.88);
-    filter: blur(8px);
+    transform: translateY(-12px) scale(0.98);
   }
 }
 
 .animate-toast-out {
-  animation: toastSlideOut 0.45s cubic-bezier(0.55, 0.06, 0.68, 0.19) forwards;
+  animation: toastSlideOut 0.22s ease-in forwards;
 }
 
 @keyframes toastIconPop {
-  0% {
-    transform: scale(0) rotate(-160deg);
+  from {
+    transform: scale(0.8);
     opacity: 0;
   }
-  55% {
-    transform: scale(1.3) rotate(8deg);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1) rotate(0);
+  to {
+    transform: scale(1);
     opacity: 1;
   }
 }
 
 .animate-toast-icon {
-  animation: toastIconPop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) 0.12s both;
+  animation: toastIconPop 0.24s ease-out forwards;
 }
 
 @keyframes toastShimmer {
-  0% {
-    transform: translateX(-120%);
+  from {
+    transform: translateX(-100%);
     opacity: 0;
   }
-  20% {
-    opacity: 0.6;
-  }
-  100% {
-    transform: translateX(120%);
-    opacity: 0;
+  to {
+    transform: translateX(100%);
+    opacity: 0.25;
   }
 }
 
 .animate-toast-shimmer {
-  animation: toastShimmer 1.2s ease-out 0.2s both;
+  animation: toastShimmer 0.9s ease-out both;
 }
 
 @keyframes toastProgress {
   from {
-    width: 100%;
+    transform: scaleX(1);
   }
   to {
-    width: 0%;
+    transform: scaleX(0);
   }
 }
 
 .animate-toast-progress {
+  transform-origin: left center;
   animation: toastProgress 3s linear forwards;
 }
 
@@ -119,30 +177,26 @@
 }
 
 /* ── Custom Scrollbar Styling ── */
-/* Webkit browsers (Chrome, Safari, Edge) */
 .sidebar-scroll::-webkit-scrollbar {
-  width: 8px;
+  width: 6px;
 }
 
 .sidebar-scroll::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--color-svci-scroll-track);
   border-radius: 10px;
 }
 
 .sidebar-scroll::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0.2));
+  background: var(--color-svci-scroll-thumb);
   border-radius: 10px;
-  border: 2px solid rgba(255, 255, 255, 0.1);
-  transition: all 0.3s ease;
 }
 
 .sidebar-scroll::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.4));
+  background: var(--color-svci-scroll-thumb-hover);
 }
 
-/* Firefox */
 .sidebar-scroll {
-  scrollbar-color: rgba(255, 255, 255, 0.3) rgba(255, 255, 255, 0.05);
+  scrollbar-color: var(--color-svci-scroll-thumb) var(--color-svci-scroll-track);
   scrollbar-width: thin;
 }
 
@@ -152,14 +206,13 @@
     size: A4 portrait;
     margin: 10mm;
   }
-  
+
   html, body {
-    background: white !important;
-    color: black !important;
-    font-family: 'Times New Roman', Times, serif !important;
+    background: var(--color-svci-surface) !important;
+    color: var(--color-svci-ink) !important;
+    font-family: var(--font-print) !important;
   }
 
-  /* Force print background colors and images */
   * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
@@ -174,5 +227,15 @@
   .sidebar-container nav {
     overflow-y: visible !important;
     flex: none !important;
+  }
+}
+
+/* Respect reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

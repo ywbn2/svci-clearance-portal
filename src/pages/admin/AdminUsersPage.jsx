@@ -131,14 +131,14 @@ const AdminPage = () => {
     <div className="space-y-8 animate-fade-in">
       <div className="flex justify-between items-center">
         <div>
-          <h2 className="text-3xl font-black text-slate-800 dark:text-white">Admin Accounts</h2>
+          <h2 className="font-academic text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Admin Accounts</h2>
           <p className="text-slate-500 dark:text-slate-400">Manage super-users and system access levels</p>
         </div>
         <div className="flex gap-3">
           {isSuperAdmin && (
             <button onClick={() => handleOpenModal(null, 'Super Admin')} className="bg-purple-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-purple-700 transition shadow-md">+ Add Super Admin</button>
           )}
-          <button onClick={() => handleOpenModal()} className="bg-[#092B9C] text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-md">+ Add Admin</button>
+          <button onClick={() => handleOpenModal()} className="bg-svci-navy text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-md">+ Add Admin</button>
         </div>
       </div>
 
@@ -168,7 +168,7 @@ const AdminPage = () => {
                     </td>
                     <td className="p-4 text-center space-x-3">
                       {canModifyRow ? (
-                        <button onClick={() => handleOpenModal(user)} className="text-[#092B9C] dark:text-blue-400 font-bold hover:underline">Edit</button>
+                        <button onClick={() => handleOpenModal(user)} className="text-svci-navy dark:text-blue-400 font-bold hover:underline">Edit</button>
                       ) : (
                         <span className="text-slate-400 text-xs font-bold cursor-not-allowed uppercase" title="Only Super Admins can edit Super Admin accounts">Protected</span>
                       )}
@@ -200,10 +200,10 @@ const AdminPage = () => {
         confirmText={editingId ? 'Save Changes' : (formData.role === 'Super Admin' ? 'Create Super Admin' : 'Create Admin')}
       >
               <div className="space-y-4">
-                <input type="text" placeholder="Full Name" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
-                <input type="email" placeholder="Email Address" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
+                <input type="text" placeholder="Full Name" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy" />
+                <input type="email" placeholder="Email Address" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy" />
                 <div className="relative">
-                  <input type={showPassword ? "text" : "password"} placeholder="Password" value={formData.password} onChange={e => setFormData({ ...formData, password: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C] pr-16" />
+                  <input type={showPassword ? "text" : "password"} placeholder="Password" value={formData.password} onChange={e => setFormData({ ...formData, password: e.target.value })} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy pr-16" />
                   <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-3.5 text-xs font-bold text-slate-500 hover:text-slate-700 dark:text-slate-400 uppercase">{showPassword ? "HIDE" : "SHOW"}</button>
                 </div>
                 <div className="space-y-1">
@@ -212,7 +212,7 @@ const AdminPage = () => {
                     value={formData.role}
                     disabled={!isSuperAdmin || (superAdminCount <= 1 && adminUsers.find(u => u.id === editingId)?.role === 'Super Admin')}
                     onChange={e => setFormData({ ...formData, role: e.target.value })}
-                    className={`w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C] ${(!isSuperAdmin || (superAdminCount <= 1 && adminUsers.find(u => u.id === editingId)?.role === 'Super Admin')) ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    className={`w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy ${(!isSuperAdmin || (superAdminCount <= 1 && adminUsers.find(u => u.id === editingId)?.role === 'Super Admin')) ? 'opacity-50 cursor-not-allowed' : ''}`}
                   >
                     <option value="Admin">Admin</option>
                     {isSuperAdmin && <option value="Super Admin">Super Admin</option>}

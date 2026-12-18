@@ -1,4 +1,4 @@
-import { isOfficeClearedForStudent } from './helpers.js';
+import { isOfficeClearedForStudent, isOfficeApplicableToStudent } from './helpers.js';
 
 /**
  * Dependency Management Helpers
@@ -36,8 +36,11 @@ export const checkOfficeLocked = (office, dependencies, students, studentId, dep
 
   const effectiveDeptCode = deptCode || student.dept || '';
 
+  // Filter to prerequisites applicable to this student (e.g., ROTC/CWTS only for 1st Year)
+  const applicableRequired = requiredOffices.filter(req => isOfficeApplicableToStudent(req, student));
+
   // Check if all required offices are cleared (supporting dept-scoped keys)
-  const unclearedRequired = requiredOffices.filter(
+  const unclearedRequired = applicableRequired.filter(
     req => !isOfficeClearedForStudent(student.office_clearances, req, effectiveDeptCode)
   );
 
@@ -163,7 +166,8 @@ export const getDependencySummary = (student, dependencies, offices, deptCode = 
   const effectiveDeptCode = deptCode || student?.dept || '';
 
   offices.forEach(office => {
-    const allRequired = Array.isArray(dependencies?.[office]) ? dependencies[office] : [];
+    const rawRequired = Array.isArray(dependencies?.[office]) ? dependencies[office] : [];
+    const allRequired = rawRequired.filter(req => isOfficeApplicableToStudent(req, student));
     const { isLocked, requiredOffices: pendingOffices } = checkOfficeLocked(
       office,
       dependencies,

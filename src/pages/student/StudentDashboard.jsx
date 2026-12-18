@@ -1,5 +1,6 @@
 import React, { useContext, useMemo, useState } from 'react';
-import { CheckCircleIcon, AlertTriangleIcon, FileCheckIcon, BuildingIcon, UsersIcon, LockIcon } from '../../icons';
+import { useSearchParams } from 'react-router-dom';
+import { CheckCircleIcon, AlertTriangleIcon, FileCheckIcon, LockIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import { Card, FormModal, modalLabelClass } from '../../components/Navigation';
 import { getScopedOfficeName, getDepartmentForCourse, resolveStudentDeptCode, isOfficeClearedForStudent } from '../../utils/helpers';
@@ -44,7 +45,13 @@ const StudentDashboardPage = () => {
 
 
   // Locked office detail modal
-  const [lockedModal, setLockedModal] = useState(null); // { office: string, blockedBy: string[] }
+  const [lockedModal, setLockedModal] = useState(null); // { office: string, dependencies: [], pendingCount: number }
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get('tab') || 'all';
+  const setActiveTab = (tab) => {
+    if (tab === 'all') setSearchParams({}, { replace: true });
+    else setSearchParams({ tab }, { replace: true });
+  };
 
   // Determine the student's dept identifiers for matching
   const studentDeptCode = studentShortCode.trim().toLowerCase();
@@ -59,13 +66,11 @@ const StudentDashboardPage = () => {
     return (studentDeptNameRaw !== '' && studentDeptNameRaw === deptFullName) || (studentDeptNameRaw !== '' && studentDeptNameRaw === code);
   };
 
-  const DEPT_SCOPED_ROLES = ['Dept. Dean', 'Dept. Treasurer', 'Dept. Governor', 'Dept. Adviser'];
-
   const { deptScopedOffices, effectiveOffices, signedCount, allCleared, schoolOffices, ssgOffices } = useMemo(() => {
     const scopedOffices = [
       ...new Set(
         (signatories || [])
-          .filter(s => DEPT_SCOPED_ROLES.includes(s.role) && isStudentDept(s.dept_code))
+          .filter(s => isStudentDept(s.dept_code))
           .map(s => s.office)
           .filter(Boolean)
       )
@@ -97,16 +102,26 @@ const StudentDashboardPage = () => {
 
   const getCategory = (o) => officeCategories[o] || (deptScopedOffices.includes(o) ? 'School Clearance' : 'School Clearance');
 
-  // ── Difficulty tier based on number of dependencies ──
-  const getDifficultyTier = (office) => {
-    const count = (officeDependencies?.[office] || []).length;
-    if (count >= 10) return { label: 'Critical', count, badge: 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300' };
-    if (count >= 5) return { label: 'Hard', count, badge: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' };
-    if (count >= 3) return { label: 'Challenging', count, badge: 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300' };
-    if (count === 2) return { label: 'Medium', count, badge: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' };
-    if (count === 1) return { label: 'Easy', count, badge: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-300' };
-    return null; // Free — no badge shown (no dependencies)
-  };
+  const tabCounts = useMemo(() => {
+    let action = 0;
+    let locked = 0;
+    let signed = 0;
+    effectiveOffices.forEach(o => {
+      if (checkCleared(o)) signed++;
+      else if (isOfficeLocked(o, clearances, studentShortCode)) locked++;
+      else action++;
+    });
+    return { all: effectiveOffices.length, action, locked, signed };
+  }, [effectiveOffices, clearances, studentShortCode, isOfficeLocked]);
+
+  const displayedOffices = useMemo(() => {
+    if (activeTab === 'action') return effectiveOffices.filter(o => !checkCleared(o) && !isOfficeLocked(o, clearances, studentShortCode));
+    if (activeTab === 'locked') return effectiveOffices.filter(o => !checkCleared(o) && isOfficeLocked(o, clearances, studentShortCode));
+    if (activeTab === 'signed') return effectiveOffices.filter(o => checkCleared(o));
+    return effectiveOffices;
+  }, [activeTab, effectiveOffices, clearances, studentShortCode, isOfficeLocked]);
+
+  const progressPct = effectiveOffices.length > 0 ? Math.round((signedCount / effectiveOffices.length) * 100) : 0;
 
   const renderOfficeCard = (office) => {
     const cleared = checkCleared(office);
@@ -115,7 +130,7 @@ const StudentDashboardPage = () => {
     const locked = !cleared && isOfficeLocked(office, clearances, studentShortCode);
     const allDependencies = locked
       ? getOfficeDependencyList(office, student?.yearLevel).map(dep => ({
-          name: dep,
+          name: getScopedOfficeName(dep, studentShortCode),
           cleared: checkCleared(dep)
         }))
       : [];
@@ -124,84 +139,83 @@ const StudentDashboardPage = () => {
     const officeReqs = requirements.filter(r => {
       if (r.office !== office) return false;
       if (!r.dept_code) return true;
-      const sDeptCode = (student?.department || '').trim().toLowerCase();
-      const sDeptName = (student?.dept || (students.find(s => s.id === student?.id)?.dept) || '').trim().toLowerCase();
-      const reqDeptCode = (r.dept_code || '').trim().toLowerCase();
-      const reqDeptName = (departments.find(d => (d.code || '').toLowerCase() === reqDeptCode)?.name || '').trim().toLowerCase();
-      return sDeptCode === reqDeptCode || (sDeptName !== '' && sDeptName === reqDeptName) || (sDeptName !== '' && sDeptName === reqDeptCode);
+      return isStudentDept(r.dept_code);
     });
 
     const displayOffice = getScopedOfficeName(office, studentShortCode);
-    const diffTier = getDifficultyTier(office);
 
     // ── Card style ──
     const cardStyle = cleared
-      ? 'border-emerald-300 bg-emerald-50 dark:bg-emerald-900/10 dark:border-emerald-700/60'
+      ? 'border-emerald-200 bg-white dark:bg-slate-900 dark:border-emerald-900/60'
       : locked
-        ? 'border-slate-200 bg-slate-50 dark:bg-slate-900/60 dark:border-slate-700/50 opacity-75 cursor-pointer hover:opacity-100 hover:border-slate-400 hover:shadow-md'
-        : 'border-amber-200 bg-white dark:bg-slate-900 dark:border-slate-700 hover:border-amber-300 hover:shadow-lg';
+        ? 'border-slate-200 bg-slate-50/90 dark:bg-slate-900/60 dark:border-slate-800 cursor-pointer hover:border-slate-300 dark:hover:border-slate-700'
+        : 'border-slate-200 bg-white dark:bg-slate-900 dark:border-slate-800 hover:border-svci-navy/40 dark:hover:border-blue-500/40';
 
     const iconStyle = cleared
-      ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700'
+      ? 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/50'
       : locked
-        ? 'bg-slate-200 dark:bg-slate-700 text-slate-400 dark:text-slate-500'
-        : 'bg-amber-100 dark:bg-slate-800 text-amber-700';
+        ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700'
+        : 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/40';
+
+    const openLockedDetails = () => setLockedModal({ office: displayOffice, dependencies: allDependencies, pendingCount });
 
     return (
       <div
         key={office}
-        className={`rounded-2xl border-2 p-5 transition-all duration-300 overflow-hidden ${cardStyle}`}
-        onClick={locked ? () => setLockedModal({ office: displayOffice, dependencies: allDependencies, pendingCount }) : undefined}
-        title={locked ? 'Click to see why this office is locked' : undefined}
+        role={locked ? 'button' : undefined}
+        tabIndex={locked ? 0 : undefined}
+        onKeyDown={locked ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLockedDetails(); } } : undefined}
+        className={`rounded-2xl border p-5 transition-colors duration-150 overflow-hidden shadow-card dark:shadow-none ${cardStyle}`}
+        onClick={locked ? openLockedDetails : undefined}
+        title={locked ? 'View prerequisite offices' : undefined}
       >
         {/* Office header */}
         <div className="flex flex-wrap items-start justify-between gap-2 mb-4 min-w-0">
           <div className="flex items-center gap-3 min-w-[140px] flex-1">
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-lg font-black shrink-0 ${iconStyle}`}>
-              {locked ? <LockIcon className="w-5 h-5" /> : displayOffice.charAt(0)}
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-base font-bold shrink-0 ${iconStyle}`}>
+              {locked ? <LockIcon className="w-4 h-4" /> : displayOffice.charAt(0)}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className={`font-black text-sm leading-tight break-words ${locked ? 'text-slate-400 dark:text-slate-500' : 'text-slate-800 dark:text-white'}`}>
-                  {displayOffice}
-                </h3>
-                {diffTier && (
-                  <span className={`shrink-0 px-1.5 py-0.5 text-[9px] font-black rounded-full uppercase tracking-wide leading-none ${diffTier.badge}`}>
-                    {diffTier.label}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-slate-400 dark:text-slate-500">
-                {locked ? 'Click to see why it\'s locked' : `${officeReqs.length} requirement${officeReqs.length !== 1 ? 's' : ''}`}
+              <h3 className={`font-semibold text-sm leading-snug break-words ${locked ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>
+                {displayOffice}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {locked
+                  ? `Requires ${pendingCount} office${pendingCount === 1 ? '' : 's'} first`
+                  : `${officeReqs.length} requirement${officeReqs.length !== 1 ? 's' : ''}`}
               </p>
             </div>
           </div>
           <div className="flex flex-col gap-1 items-end shrink-0 ml-2">
             {locked ? (
-              <span className="text-xs font-black uppercase px-3 py-1.5 rounded-full whitespace-nowrap bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500 flex items-center gap-1">
+              <span className="text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700 flex items-center gap-1">
                 <LockIcon className="w-3 h-3" /> Locked
               </span>
             ) : (
-              <span className={`text-xs font-black uppercase px-3 py-1.5 rounded-full whitespace-nowrap ${cleared ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400' : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'}`}>
-                {cleared ? '✓ Signed' : 'Not Signed'}
+              <span className={`text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap border ${cleared ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800/50' : 'bg-amber-50 text-amber-800 border-amber-200/80 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800/40'}`}>
+                {cleared ? '✓ Signed' : 'Pending'}
               </span>
             )}
           </div>
         </div>
 
         {/* Requirements list — hidden when locked to keep card clean */}
-        {!locked && (
-          <div className="space-y-2">
+        {!locked ? (
+          <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800">
             {officeReqs.length === 0 ? (
-              <p className="text-xs text-slate-400 dark:text-slate-500 italic">No requirements have been posted for this office.</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">No posted requirements for this office.</p>
             ) : officeReqs.map(r => (
               <div key={r.id} className="flex items-start gap-2 text-sm min-w-0">
-                <span className={`mt-0.5 shrink-0 ${r.mandatory ? 'text-rose-500' : 'text-slate-400'}`}>{r.mandatory ? '●' : '○'}</span>
-                <span className="text-slate-700 dark:text-slate-300 font-bold leading-snug break-words min-w-0 overflow-hidden" style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
-                  {r.title}{r.mandatory && <span className="ml-1 text-rose-500 font-black">*</span>}
+                <span className={`mt-0.5 shrink-0 text-xs ${r.mandatory ? 'text-rose-500' : 'text-slate-400'}`}>{r.mandatory ? '●' : '○'}</span>
+                <span className="text-slate-700 dark:text-slate-300 font-medium leading-snug break-words min-w-0 overflow-hidden" style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+                  {r.title}{r.mandatory && <span className="ml-1 text-rose-500 font-semibold">*</span>}
                 </span>
               </div>
             ))}
+          </div>
+        ) : (
+          <div className="pt-3 border-t border-slate-200/70 dark:border-slate-800">
+            <span className="text-xs font-semibold text-svci-navy dark:text-blue-400">View required offices</span>
           </div>
         )}
       </div>
@@ -210,128 +224,183 @@ const StudentDashboardPage = () => {
 
   return (
     <div className="space-y-6 animate-fade-in">
-
-      {/* ── Header Row ── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-2xl font-black text-slate-800 dark:text-white leading-tight">My Clearance Status</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            View your clearance for each office. Complete all requirements to receive full clearance.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <button
-            onClick={handleDownloadPDF}
-            disabled={isDownloading}
-            className="flex items-center gap-2 px-5 py-3 bg-[#092B9C] hover:bg-blue-800 text-white rounded-2xl font-bold shadow-md hover:shadow-lg transition cursor-pointer select-none disabled:opacity-60"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-            </svg>
-            {isDownloading ? 'Generating PDF...' : 'Download PDF'}
-          </button>
-          <div className={`flex items-center gap-3 px-5 py-3 rounded-2xl border-2 shrink-0 ${allCleared
-            ? 'bg-emerald-50 border-emerald-300 dark:bg-emerald-900/20 dark:border-emerald-700'
-            : 'bg-amber-50 border-amber-300 dark:bg-amber-900/10 dark:border-amber-700'
-            }`}>
-            {allCleared
-              ? <CheckCircleIcon className="w-7 h-7 text-emerald-500 shrink-0" />
-              : <AlertTriangleIcon className="w-7 h-7 text-amber-500 shrink-0" />}
-            <div>
-              <p className={`font-black text-base leading-tight ${allCleared ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                {allCleared ? 'Fully Cleared' : `${effectiveOffices.length > 0 ? Math.round((signedCount / effectiveOffices.length) * 100) : 0}% Complete`}
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                {allCleared ? 'All offices approved!' : `${signedCount} of ${effectiveOffices.length} offices signed`}
-              </p>
-            </div>
+      {/* ── Clearance Ledger Summary Banner ── */}
+      <Card className="!p-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="min-w-0 flex-1 space-y-1">
+            <h2 className="font-academic text-2xl font-bold text-slate-900 dark:text-white leading-tight">
+              Clearance Ledger
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              Complete each office&apos;s requirements in order to receive full semester clearance.
+            </p>
           </div>
-        </div>
-      </div>
 
-        {/* ── Office Cards — all in one grid, no SSG/School labels ── */}
-        {effectiveOffices.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 min-[1800px]:grid-cols-5 gap-5">
-            {effectiveOffices.map(renderOfficeCard)}
-          </div>
-        )}
-
-        {effectiveOffices.length === 0 && (
-          <Card><p className="text-center text-slate-500 py-12 italic">No offices have been set up. Please contact the administrator.</p></Card>
-        )}
-
-        {/* ── How Clearance Works ── */}
-        <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-900/20 dark:to-indigo-900/20 border border-blue-200 dark:border-blue-800 p-5 rounded-2xl">
-          <h3 className="font-black text-blue-900 dark:text-blue-300 mb-3 flex items-center gap-2">
-            <FileCheckIcon className="w-5 h-5" />
-            How the Clearance Process Works
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
-            {[
-              { num: 1, color: 'bg-blue-500', title: 'Requirements Review', desc: "A Validator checks if you've met all office requirements." },
-              { num: 2, color: 'bg-cyan-500', title: 'Validator Approves', desc: 'Once approved by Validator, your record is ready for signing.' },
-              { num: 3, color: 'bg-emerald-500', title: 'Signatory Signs', desc: 'A Signatory gives final approval and marks you as cleared.' },
-            ].map(s => (
-              <div key={s.num} className="flex gap-3">
-                <div className={`flex-shrink-0 w-6 h-6 rounded-full ${s.color} text-white flex items-center justify-center font-bold text-xs`}>{s.num}</div>
-                <div>
-                  <p className="font-bold text-blue-900 dark:text-blue-300">{s.title}</p>
-                  <p className="text-blue-800 dark:text-blue-400 text-xs">{s.desc}</p>
-                </div>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <div className={`flex items-center gap-3 px-4 py-2.5 rounded-xl border ${allCleared
+              ? 'bg-emerald-50 border-emerald-200 dark:bg-emerald-900/20 dark:border-emerald-800/60'
+              : 'bg-slate-50 border-slate-200 dark:bg-slate-800/70 dark:border-slate-700'
+              }`}>
+              {allCleared
+                ? <CheckCircleIcon className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                : <AlertTriangleIcon className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />}
+              <div className="tabular-nums">
+                <p className={`font-bold text-sm leading-tight ${allCleared ? 'text-emerald-800 dark:text-emerald-300' : 'text-slate-900 dark:text-white'}`}>
+                  {allCleared ? 'Fully Cleared' : `${progressPct}% Complete`}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {signedCount} of {effectiveOffices.length} offices signed
+                </p>
               </div>
-            ))}
-          </div>
-        </div>
+            </div>
 
-        <p className="text-xs text-slate-400 text-center mt-4">● Mandatory &nbsp;|&nbsp; ○ Optional &nbsp;— Red asterisk (*) marks strictly required items</p>
-
-        <FormModal
-          isOpen={!!lockedModal}
-          onClose={() => setLockedModal(null)}
-          title={lockedModal?.office || 'Office Locked'}
-          subtitle={lockedModal ? `${lockedModal.pendingCount} prerequisite office${lockedModal.pendingCount === 1 ? '' : 's'} remaining before this office can be cleared.` : 'This office requires prerequisites before it can be cleared.'}
-          icon={LockIcon}
-          size="2xl"
-          footer={
             <button
               type="button"
-              onClick={() => setLockedModal(null)}
-              className="w-full py-3 text-white font-bold rounded-2xl shadow-lg shadow-blue-900/20 transition bg-blue-600 hover:bg-blue-700"
+              onClick={handleDownloadPDF}
+              disabled={isDownloading}
+              className="flex items-center gap-2 px-4 py-2.5 bg-svci-navy hover:bg-svci-navy-hover text-white text-sm rounded-xl font-semibold shadow-sm transition-colors cursor-pointer select-none disabled:opacity-60"
             >
-              Got it
+              <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              {isDownloading ? 'Generating PDF…' : 'Download PDF'}
             </button>
-          }
-        >
-          <p className={modalLabelClass}>Clear these offices first</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[50vh] overflow-y-auto pr-1">
-            {(lockedModal?.dependencies || []).map((dep, i) => (
-              <div
-                key={dep.name}
-                className={`flex items-center gap-2.5 px-3.5 py-2.5 border rounded-xl ${
-                  dep.cleared
-                    ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800/50'
-                    : 'bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/50'
+          </div>
+        </div>
+
+        {/* Progress Bar */}
+        <div className="mt-5">
+          <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+            <div
+              className={`h-full rounded-full origin-left transition-transform duration-300 ${allCleared ? 'bg-emerald-600' : 'bg-svci-navy dark:bg-blue-500'}`}
+              style={{ transform: `scaleX(${progressPct / 100})` }}
+            />
+          </div>
+        </div>
+
+        {/* Filter Tabs (URL-persisted) */}
+        <div className="mt-5 flex flex-wrap items-center gap-2 pt-4 border-t border-slate-100 dark:border-slate-800" role="tablist" aria-label="Filter clearance offices">
+          {[
+            { id: 'all', label: 'All Offices', count: tabCounts.all },
+            { id: 'action', label: 'Action Needed', count: tabCounts.action },
+            { id: 'locked', label: 'Locked', count: tabCounts.locked },
+            { id: 'signed', label: 'Signed', count: tabCounts.signed },
+          ].map(tab => {
+            const isSelected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center gap-2 tabular-nums ${
+                  isSelected
+                    ? 'bg-svci-navy text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                 }`}
               >
-                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black flex-shrink-0 ${
-                  dep.cleared
-                    ? 'bg-emerald-200 dark:bg-emerald-800 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-amber-200 dark:bg-amber-800 text-amber-700 dark:text-amber-300'
-                }`}>
-                  {dep.cleared ? '✓' : (i + 1)}
+                <span>{tab.label}</span>
+                <span className={`px-1.5 py-0.5 rounded-md text-xs ${isSelected ? 'bg-white/20 text-white' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400'}`}>
+                  {tab.count}
                 </span>
-                <span className={`font-bold text-sm leading-snug ${
-                  dep.cleared
-                    ? 'text-emerald-700 dark:text-emerald-400'
-                    : 'text-slate-700 dark:text-slate-200'
-                }`}>{dep.name}</span>
-              </div>
-            ))}
-          </div>
-          <p className="text-xs text-slate-400 dark:text-slate-500 text-center leading-relaxed">
-            Complete all offices above to unlock <span className="font-bold text-slate-600 dark:text-slate-300">{lockedModal?.office}</span>.
+              </button>
+            );
+          })}
+        </div>
+      </Card>
+
+      {/* ── Office Cards Grid ── */}
+      {displayedOffices.length > 0 ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
+          {displayedOffices.map(renderOfficeCard)}
+        </div>
+      ) : (
+        <Card>
+          <p className="text-center text-sm text-slate-500 dark:text-slate-400 py-10">
+            {effectiveOffices.length === 0
+              ? 'No offices have been configured yet. Please contact the administrator.'
+              : 'No offices match this filter.'}
           </p>
-        </FormModal>
+        </Card>
+      )}
+
+      {/* ── How Clearance Works ── */}
+      <Card className="!p-5">
+        <h3 className="font-semibold text-sm text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+          <FileCheckIcon className="w-4 h-4 text-svci-navy dark:text-blue-400" />
+          How the Clearance Process Works
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+          {[
+            { num: 1, title: 'Requirements Review', desc: "A Validator checks if you have met all posted office requirements." },
+            { num: 2, title: 'Validator Approval', desc: 'Once verified by the Validator, your record is ready for office signing.' },
+            { num: 3, title: 'Signatory Clearance', desc: 'The Signatory gives final approval and marks the office as Signed.' },
+          ].map(s => (
+            <div key={s.num} className="flex gap-3 items-start">
+              <div className="shrink-0 w-6 h-6 rounded-full bg-svci-navy/10 dark:bg-blue-900/40 text-svci-navy dark:text-blue-300 border border-svci-navy/20 dark:border-blue-800 flex items-center justify-center font-bold text-xs tabular-nums">
+                {s.num}
+              </div>
+              <div>
+                <p className="font-semibold text-slate-800 dark:text-slate-200 text-sm">{s.title}</p>
+                <p className="text-slate-600 dark:text-slate-400 text-xs mt-0.5 leading-relaxed">{s.desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <p className="text-xs text-slate-500 dark:text-slate-400 text-center">
+        ● Mandatory · ○ Optional — Asterisk (*) marks strictly required items
+      </p>
+
+      <FormModal
+        isOpen={!!lockedModal}
+        onClose={() => setLockedModal(null)}
+        title={lockedModal?.office || 'Office Locked'}
+        subtitle={lockedModal ? `${lockedModal.pendingCount} prerequisite office${lockedModal.pendingCount === 1 ? '' : 's'} remaining before this office can be cleared.` : 'This office requires prerequisites before it can be cleared.'}
+        icon={LockIcon}
+        size="2xl"
+        footer={
+          <button
+            type="button"
+            onClick={() => setLockedModal(null)}
+            className="w-full py-2.5 text-sm text-white font-semibold rounded-xl shadow-sm transition-colors bg-svci-navy hover:bg-svci-navy-hover cursor-pointer"
+          >
+            Got it
+          </button>
+        }
+      >
+        <p className={modalLabelClass}>Clear these offices first</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[50vh] overflow-y-auto pr-1">
+          {(lockedModal?.dependencies || []).map((dep, i) => (
+            <div
+              key={dep.name}
+              className={`flex items-center gap-2.5 px-3.5 py-2.5 border rounded-xl ${
+                dep.cleared
+                  ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800/50'
+                  : 'bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/50'
+              }`}
+            >
+              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold shrink-0 tabular-nums ${
+                dep.cleared
+                  ? 'bg-emerald-200 dark:bg-emerald-800 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-amber-200 dark:bg-amber-800 text-amber-800 dark:text-amber-300'
+              }`}>
+                {dep.cleared ? '✓' : (i + 1)}
+              </span>
+              <span className={`font-semibold text-sm leading-snug ${
+                dep.cleared
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-slate-800 dark:text-slate-200'
+              }`}>{dep.name}</span>
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400 text-center leading-relaxed">
+          Complete all offices above so <span className="font-semibold text-slate-700 dark:text-slate-200">{lockedModal?.office}</span> can be cleared.
+        </p>
+      </FormModal>
     </div>
   );
 };

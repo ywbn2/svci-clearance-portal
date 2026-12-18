@@ -112,10 +112,10 @@ const CoursesPage = () => {
     <div className="space-y-8 animate-fade-in">
       <div className="flex justify-between items-center">
         <div>
-          <h2 className="text-3xl font-black text-slate-800 dark:text-white">Courses Configuration</h2>
-          <p className="text-slate-500 dark:text-slate-400">Add, edit, or remove available courses · <span className="font-bold text-[#092B9C] dark:text-blue-400">{courses.length} total</span></p>
+          <h2 className="font-academic text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Courses Configuration</h2>
+          <p className="text-slate-500 dark:text-slate-400">Add, edit, or remove available courses · <span className="font-bold text-svci-navy dark:text-blue-400">{courses.length} total</span></p>
         </div>
-        <button onClick={() => handleOpenModal()} className="bg-[#092B9C] text-white px-5 py-2.5 rounded-xl font-bold hover:bg-blue-800 transition shadow-md flex items-center gap-2"><span className="text-lg leading-none">+</span> Add Course</button>
+        <button onClick={() => handleOpenModal()} className="bg-svci-navy text-white px-5 py-2.5 rounded-xl font-bold hover:bg-blue-800 transition shadow-md flex items-center gap-2"><span className="text-lg leading-none">+</span> Add Course</button>
       </div>
 
       {courses.length === 0 ? (
@@ -123,16 +123,16 @@ const CoursesPage = () => {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {courses.map(c => (
-            <div key={c.id} className="group bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 shadow-sm hover:shadow-md hover:border-[#092B9C]/30 dark:hover:border-blue-500/30 transition-all duration-200 flex flex-col gap-3">
+            <div key={c.id} className="group bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 shadow-sm hover:shadow-md hover:border-svci-navy/30 dark:hover:border-blue-500/30 transition-colors duration-200 flex flex-col gap-3">
               {/* Code badge */}
               <div className="flex items-start justify-between gap-2">
-                <span className="bg-[#092B9C]/10 text-[#092B9C] dark:bg-blue-900/40 dark:text-blue-400 px-3 py-1.5 rounded-lg text-xs font-black tracking-widest uppercase">{c.code}</span>
+                <span className="bg-svci-navy/10 text-svci-navy dark:bg-blue-900/40 dark:text-blue-400 px-3 py-1.5 rounded-lg text-xs font-black tracking-widest uppercase">{c.code}</span>
               </div>
               {/* Full name */}
               <p className="text-sm font-bold text-slate-800 dark:text-white leading-snug flex-1">{c.name}</p>
               {/* Actions */}
               <div className="flex gap-2 pt-2 border-t border-slate-100 dark:border-slate-700">
-                <button onClick={() => handleOpenModal(c)} className="flex-1 py-1.5 text-xs font-bold rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-blue-50 hover:text-[#092B9C] dark:hover:bg-blue-900/30 dark:hover:text-blue-400 transition">Edit</button>
+                <button onClick={() => handleOpenModal(c)} className="flex-1 py-1.5 text-xs font-bold rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-blue-50 hover:text-svci-navy dark:hover:bg-blue-900/30 dark:hover:text-blue-400 transition">Edit</button>
                 <button onClick={() => handleDelete(c)} className="flex-1 py-1.5 text-xs font-bold rounded-lg bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/40 transition">Delete</button>
               </div>
             </div>
@@ -154,11 +154,11 @@ const CoursesPage = () => {
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-black uppercase text-slate-500 mb-1.5">Short Code</label>
-                <input type="text" placeholder="e.g. BSCS, BSED" value={courseCode} onChange={e => setCourseCode(e.target.value)} autoFocus className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
+                <input type="text" placeholder="e.g. BSCS, BSED" value={courseCode} onChange={e => setCourseCode(e.target.value)} autoFocus className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy" />
               </div>
               <div>
                 <label className="block text-xs font-black uppercase text-slate-500 mb-1.5">Full Name</label>
-                <input type="text" placeholder="e.g. Bachelor of Science in Computer Science" value={courseName} onChange={e => setCourseName(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSave()} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
+                <input type="text" placeholder="e.g. Bachelor of Science in Computer Science" value={courseName} onChange={e => setCourseName(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSave()} className="w-full p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy" />
               </div>
             </div>
       </FormModal>

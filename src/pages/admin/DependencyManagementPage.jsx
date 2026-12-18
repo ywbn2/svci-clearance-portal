@@ -22,6 +22,10 @@ const DependencyManagementPage = () => {
     return suggestSigningOrder(offices, officeDependencies);
   }, [offices, officeDependencies]);
 
+  const hasDependencyRules = useMemo(() => {
+    return Object.values(officeDependencies || {}).some(deps => Array.isArray(deps) && deps.length > 0);
+  }, [officeDependencies]);
+
   // Super Admin check
   if (currentUser?.role !== 'Super Admin') {
     return (
@@ -70,12 +74,18 @@ const DependencyManagementPage = () => {
 
     setIsSaving(true);
     try {
-      const updated = { ...officeDependencies };
+      const updated = {};
+      // Clean out any stale/deleted offices from existing config so they never block saving active rules
+      Object.entries(officeDependencies || {}).forEach(([off, deps]) => {
+        if (!offices.includes(off)) return;
+        const validDeps = (Array.isArray(deps) ? deps : []).filter(d => offices.includes(d));
+        if (validDeps.length > 0) updated[off] = validDeps;
+      });
       
       if (selectedDependencies.length === 0) {
         delete updated[editingOffice];
       } else {
-        updated[editingOffice] = selectedDependencies;
+        updated[editingOffice] = selectedDependencies.filter(d => offices.includes(d));
       }
 
       // Validate before saving
@@ -150,7 +160,7 @@ const DependencyManagementPage = () => {
     <div className="space-y-6 animate-fade-in">
       {/* Header */}
       <div>
-        <h2 className="text-3xl font-black text-slate-800 dark:text-white">Clearance Dependencies</h2>
+        <h2 className="font-academic text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Clearance Dependencies</h2>
         <p className="text-slate-500 dark:text-slate-400">Define the office signing sequence and control workflow rules</p>
       </div>
 
@@ -243,7 +253,7 @@ const DependencyManagementPage = () => {
       {/* SIGNING ORDER TAB */}
       {activeTab === 'signing-order' && (
         <div className="space-y-6">
-          {suggestedOrder.length > 0 ? (
+          {hasDependencyRules && suggestedOrder.length > 0 ? (
             <Card className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-900/20 dark:to-indigo-900/20 border-l-4 border-blue-500">
               <h3 className="font-bold text-lg mb-6 text-slate-800 dark:text-white">Recommended Signing Sequence</h3>
               

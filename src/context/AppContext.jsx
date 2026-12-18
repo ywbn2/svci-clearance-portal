@@ -3,7 +3,15 @@ import ReactDOM from 'react-dom';
 import { supabase } from '../supabaseClient';
 import { CheckCircleIcon, XCircleIcon } from '../icons';
 import { Modal } from '../components/PortalModal';
-import { getAccountStatus, isOfficeClearedForStudent } from '../utils/helpers';
+import { getAccountStatus, isOfficeClearedForStudent, isFirstYearStudent } from '../utils/helpers';
+
+const stripSensitiveFields = (row) => {
+  if (!row || typeof row !== 'object') return row;
+  const { password: _p, secret_key: _sk, ...safe } = row;
+  return safe;
+};
+
+const stripSensitiveList = (rows) => (Array.isArray(rows) ? rows.map(stripSensitiveFields) : []);
 
 const mapDepartmentsFromDb = (dData = [], dcData = []) =>
   dData.map(d => ({
@@ -76,6 +84,7 @@ export const AppProvider = ({ children }) => {
   // Refs for debouncing must be at component level, not inside useEffect
   const coursesRefreshTimeout = useRef(null);
   const deptRefreshTimeout = useRef(null);
+  const eligibleRefreshTimeout = useRef(null);
   const eligibleTableExists = useRef(false); // tracks if eligible_students table is available
   const studentUpdateBatch = useRef(new Map()); // Batch student updates
   const studentUpdateTimeout = useRef(null); // Debounce timer for student updates
@@ -100,7 +109,7 @@ export const AppProvider = ({ children }) => {
     const saved = localStorage.getItem('portal_session');
     if (saved) {
       try { 
-        const user = JSON.parse(saved); 
+        const user = stripSensitiveFields(JSON.parse(saved)); 
         if (user && user.office) {
           const legacyMap = {
             "Dean's Office": "Department Dean",
@@ -110,9 +119,9 @@ export const AppProvider = ({ children }) => {
           };
           if (legacyMap[user.office]) {
             user.office = legacyMap[user.office];
-            localStorage.setItem('portal_session', JSON.stringify(user));
           }
         }
+        localStorage.setItem('portal_session', JSON.stringify(user));
         return user;
       } catch { return null; }
     }
@@ -206,9 +215,32 @@ export const AppProvider = ({ children }) => {
       sessionStorage.removeItem('portal_temp_pass');
       localStorage.removeItem('portal_session');
     } else {
-      localStorage.setItem('portal_session', JSON.stringify(currentUser));
+      localStorage.setItem('portal_session', JSON.stringify(stripSensitiveFields(currentUser)));
     }
   }, [currentUser]);
+
+  // Verify stored session against the database on boot (blocks localStorage roleType spoofing)
+  useEffect(() => {
+    const cu = currentUserRef.current;
+    if (!cu?.id || !cu?.roleType) return;
+    let cancelled = false;
+    supabase.rpc('verify_portal_session', {
+      p_role_type: cu.roleType,
+      p_user_id: String(cu.id),
+    }).then(({ data, error }) => {
+      if (cancelled || error || !data) return;
+      if (data.valid === false) {
+        setUserPassword('');
+        sessionStorage.removeItem('portal_temp_pass');
+        localStorage.removeItem('portal_session');
+        setCurrentUser(null);
+        showToast('Your session could not be verified. Please sign in again.', 'error');
+      } else if (data.valid === true && data.user) {
+        setCurrentUser(prev => (prev ? { ...stripSensitiveFields(data.user), roleType: prev.roleType } : null));
+      }
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   // Sync logged-in student's session when their DB record is updated in real-time
   useEffect(() => {
@@ -242,42 +274,30 @@ export const AppProvider = ({ children }) => {
 
   // Auto-logout if the currently logged-in user's account is deleted remotely
   useEffect(() => {
+    const handleRemoteDeletion = (expectedRole, rowId) => {
+      setCurrentUser(prev => {
+        if (prev && prev.roleType === expectedRole && prev.id === rowId) {
+          localStorage.removeItem('portal_session');
+          sessionStorage.removeItem('portal_temp_pass');
+          showToast('Your account was removed by an administrator. You have been logged out.', 'error');
+          return null;
+        }
+        return prev;
+      });
+    };
+
     const accountWatcher = supabase.channel('rt-account-deletion-watch')
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'signatories' }, ({ old: row }) => {
-        setCurrentUser(prev => {
-          if (prev && prev.id === row.id) {
-            localStorage.removeItem('portal_session');
-            return null;
-          }
-          return prev;
-        });
+        handleRemoteDeletion('Signatory', row.id);
       })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'students' }, ({ old: row }) => {
-        setCurrentUser(prev => {
-          if (prev && prev.id === row.id) {
-            localStorage.removeItem('portal_session');
-            return null;
-          }
-          return prev;
-        });
+        handleRemoteDeletion('Student', row.id);
       })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'validators' }, ({ old: row }) => {
-        setCurrentUser(prev => {
-          if (prev && prev.id === row.id) {
-            localStorage.removeItem('portal_session');
-            return null;
-          }
-          return prev;
-        });
+        handleRemoteDeletion('Validator', row.id);
       })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'admin_users' }, ({ old: row }) => {
-        setCurrentUser(prev => {
-          if (prev && prev.id === row.id) {
-            localStorage.removeItem('portal_session');
-            return null;
-          }
-          return prev;
-        });
+        handleRemoteDeletion('Admin', row.id);
       })
       .subscribe();
 
@@ -308,13 +328,22 @@ export const AppProvider = ({ children }) => {
 
         Promise.all([
           studentsQuery,
-          supabase.from('requirements').select('*')
-        ]).then(([studentsRes, reqsRes]) => {
+          supabase.from('requirements').select('*'),
+          supabase.from('app_settings').select('signing_enabled, offices, office_categories, year_levels, office_dependencies').eq('id', 1).single()
+        ]).then(([studentsRes, reqsRes, settingsRes]) => {
           if (!studentsRes.error && studentsRes.data) {
-            setStudents(studentsRes.data);
+            setStudents(stripSensitiveList(studentsRes.data));
           }
           if (!reqsRes.error && reqsRes.data) {
             setRequirements(reqsRes.data);
+          }
+          if (!settingsRes.error && settingsRes.data) {
+            const s = settingsRes.data;
+            if (s.signing_enabled !== undefined) setSigningEnabled(s.signing_enabled);
+            if (s.offices) setOffices(s.offices);
+            if (s.office_categories) setOfficeCategories(s.office_categories);
+            if (s.year_levels && s.year_levels.length > 0) setYearLevels(s.year_levels);
+            if (s.office_dependencies !== undefined) setOfficeDependencies(s.office_dependencies);
           }
         }).catch(err => {
           console.error('Error recovering state on visibility change:', err);
@@ -401,7 +430,7 @@ export const AppProvider = ({ children }) => {
           isPrivileged ? supabase.from('students').select('*') : (isStudent ? supabase.from('students').select('*').eq('id', currentUserRef.current.id) : Promise.resolve({ data: [] })),
           isPrivileged ? supabase.from('admin_users').select('*') : Promise.resolve({ data: [] }),
           isPrivileged
-            ? supabase.from('signatories').select('id, email, name, role, office, dept_code, password, secret_key')
+            ? supabase.from('signatories').select('id, email, name, role, office, dept_code')
             : (isStudent ? supabase.from('signatories').select('id, role, office, dept_code') : Promise.resolve({ data: [] })),
           supabase.from('courses').select('id, name, code'),
           supabase.from('departments').select('*'),
@@ -418,23 +447,23 @@ export const AppProvider = ({ children }) => {
           cRes, dRes, dcRes, reqRes, eligRes, valRes
         ] = fetchResults;
 
-        // Extract data and log errors if any
-        if (stRes.status === 'fulfilled' && !stRes.value.error) setStudents(stRes.value.data);
+        // Extract data and strip any sensitive credential hashes before storing in React state
+        if (stRes.status === 'fulfilled' && !stRes.value.error) setStudents(stripSensitiveList(stRes.value.data));
         else if (stRes.status === 'fulfilled' && stRes.value.error) console.warn('Students restricted:', stRes.value.error.message);
 
         if (adminRes.status === 'fulfilled' && !adminRes.value.error) {
-          setAdminUsers(adminRes.value.data);
+          setAdminUsers(stripSensitiveList(adminRes.value.data));
         }
         if (sigRes.status === 'fulfilled' && !sigRes.value.error) {
-          setSignatories(sigRes.value.data);
+          setSignatories(stripSensitiveList(sigRes.value.data));
         }
         if (valRes.status === 'fulfilled' && !valRes.value.error) {
-          setValidators(valRes.value.data || []);
+          setValidators(stripSensitiveList(valRes.value.data || []));
         } else if (valRes.status === 'fulfilled' && valRes.value.error) {
           console.error('[AppContext] validators fetch error:', valRes.value.error.message, valRes.value.error);
           // Fallback: try direct fetch
           supabase.from('validators').select('*').then(({ data, error }) => {
-            if (!error && data) { setValidators(data); }
+            if (!error && data) { setValidators(stripSensitiveList(data)); }
             else console.error('[AppContext] validators fallback also failed:', error?.message);
           });
         } else if (valRes.status === 'rejected') {
@@ -490,9 +519,10 @@ export const AppProvider = ({ children }) => {
     };
 
     // Debounced student update processor
-    const scheduleStudentUpdate = (studentData) => {
+    const scheduleStudentUpdate = (rawStudentData) => {
       const cu = currentUserRef.current;
       if (!cu) return;
+      const studentData = stripSensitiveFields(rawStudentData);
       if (cu.roleType === 'Student' && cu.id !== studentData.id) return;
       studentUpdateBatch.current.set(studentData.id, studentData);
       
@@ -525,11 +555,25 @@ export const AppProvider = ({ children }) => {
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'validators' }, ({ new: row }) => {
         if (!currentUserRef.current || currentUserRef.current.roleType === 'Student') return;
-        setValidators(prev => prev.find(v => v.id === row.id) ? prev : [...prev, row]);
+        const safeRow = stripSensitiveFields(row);
+        setValidators(prev => prev.find(v => v.id === safeRow.id) ? prev : [...prev, safeRow]);
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'validators' }, ({ new: row }) => {
-        if (!currentUserRef.current || currentUserRef.current.roleType === 'Student') return;
-        setValidators(prev => prev.map(v => v.id === row.id ? row : v));
+        const cu = currentUserRef.current;
+        if (!cu || cu.roleType === 'Student') return;
+        const safeRow = stripSensitiveFields(row);
+        setValidators(prev => prev.map(v => v.id === safeRow.id ? safeRow : v));
+        if (cu.roleType === 'Validator' && cu.id === safeRow.id) {
+          if (safeRow.active === false) {
+            setUserPassword('');
+            sessionStorage.removeItem('portal_temp_pass');
+            localStorage.removeItem('portal_session');
+            setCurrentUser(null);
+            showToast('Your validator account has been deactivated. You have been safely logged out.', 'error');
+          } else {
+            setCurrentUser(prev => (prev ? { ...prev, ...safeRow } : null));
+          }
+        }
       })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'validators' }, ({ old: row }) => {
         if (!currentUserRef.current || currentUserRef.current.roleType === 'Student') return;
@@ -539,15 +583,19 @@ export const AppProvider = ({ children }) => {
         if (!currentUserRef.current) return;
         const safeRow = currentUserRef.current.roleType === 'Student'
           ? { id: row.id, role: row.role, office: row.office, dept_code: row.dept_code }
-          : row;
+          : stripSensitiveFields(row);
         setSignatories(prev => prev.find(s => s.id === safeRow.id) ? prev : [...prev, safeRow]);
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'signatories' }, ({ new: row }) => {
-        if (!currentUserRef.current) return;
-        const safeRow = currentUserRef.current.roleType === 'Student'
+        const cu = currentUserRef.current;
+        if (!cu) return;
+        const safeRow = cu.roleType === 'Student'
           ? { id: row.id, role: row.role, office: row.office, dept_code: row.dept_code }
-          : row;
+          : stripSensitiveFields(row);
         setSignatories(prev => prev.map(s => s.id === safeRow.id ? safeRow : s));
+        if (cu.roleType === 'Signatory' && cu.id === safeRow.id) {
+          setCurrentUser(prev => (prev ? { ...prev, ...safeRow } : null));
+        }
       })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'signatories' }, ({ old: row }) => {
         if (!currentUserRef.current) return;
@@ -555,11 +603,17 @@ export const AppProvider = ({ children }) => {
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'admin_users' }, ({ new: row }) => {
         if (!currentUserRef.current || currentUserRef.current.roleType === 'Student') return;
-        setAdminUsers(prev => prev.find(a => a.id === row.id) ? prev : [...prev, row]);
+        const safeRow = stripSensitiveFields(row);
+        setAdminUsers(prev => prev.find(a => a.id === safeRow.id) ? prev : [...prev, safeRow]);
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'admin_users' }, ({ new: row }) => {
-        if (!currentUserRef.current || currentUserRef.current.roleType === 'Student') return;
-        setAdminUsers(prev => prev.map(a => a.id === row.id ? row : a));
+        const cu = currentUserRef.current;
+        if (!cu || cu.roleType === 'Student') return;
+        const safeRow = stripSensitiveFields(row);
+        setAdminUsers(prev => prev.map(a => a.id === safeRow.id ? safeRow : a));
+        if (cu.roleType === 'Admin' && cu.id === safeRow.id) {
+          setCurrentUser(prev => (prev ? { ...prev, ...safeRow } : null));
+        }
       })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'admin_users' }, ({ old: row }) => {
         if (!currentUserRef.current || currentUserRef.current.roleType === 'Student') return;
@@ -590,6 +644,17 @@ export const AppProvider = ({ children }) => {
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'department_courses' }, () => {
         refreshDepartmentsWithDebounce();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'eligible_students' }, () => {
+        if (eligibleRefreshTimeout.current) clearTimeout(eligibleRefreshTimeout.current);
+        eligibleRefreshTimeout.current = setTimeout(async () => {
+          const { data, error } = await supabase.from('eligible_students').select('*');
+          if (!error && data) {
+            const normalized = normalizeEligibleList(data);
+            setEligibleStudents(normalized);
+            eligibleTableExists.current = normalized.length > 0;
+          }
+        }, 300);
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'app_settings' }, ({ new: row }) => {
         if (row.id === 1) {
@@ -630,6 +695,7 @@ export const AppProvider = ({ children }) => {
       flushStudentUpdates(); // Flush any pending updates before cleanup
       if (coursesRefreshTimeout.current) clearTimeout(coursesRefreshTimeout.current);
       if (deptRefreshTimeout.current) clearTimeout(deptRefreshTimeout.current);
+      if (eligibleRefreshTimeout.current) clearTimeout(eligibleRefreshTimeout.current);
       supabase.removeChannel(rtSystemUpdatesChannel);
     };
   }, []);
@@ -675,26 +741,28 @@ export const AppProvider = ({ children }) => {
   }, []);
 
   // Helper: Check if an office is locked based on dependencies
-  const isOfficeLocked = (office, clearances = {}, deptCode = '') => {
+  const isOfficeLocked = (office, clearances = {}, deptCode = '', yearLevel = '') => {
     if (!officeDependencies || !officeDependencies[office]) return false;
     const deps = officeDependencies[office];
     if (!Array.isArray(deps) || deps.length === 0) return false;
     const safeClearances = clearances || {};
 
     // Determine the student's year level (for ROTC/CWTS 1st-year exemption)
-    let studentYearLevel = '';
-    if (currentUser?.roleType === 'Student') {
-      studentYearLevel = currentUser.yearLevel || '';
-    } else {
-      const matchedStudent = students.find(s => s.office_clearances === clearances);
-      if (matchedStudent) {
-        studentYearLevel = matchedStudent.yearLevel || '';
+    let studentYearLevel = yearLevel || '';
+    if (!studentYearLevel) {
+      if (currentUser?.roleType === 'Student') {
+        studentYearLevel = currentUser.yearLevel || currentUser.year_level || '';
+      } else if (clearances && typeof clearances === 'object') {
+        const matchedStudent = students.find(s => s.office_clearances && s.office_clearances === clearances);
+        if (matchedStudent) {
+          studentYearLevel = matchedStudent.yearLevel || matchedStudent.year_level || '';
+        }
       }
     }
-    const isFirstYear = (studentYearLevel || '').trim().toLowerCase().includes('1st') || (studentYearLevel || '').trim() === '1';
+    const isFirstYear = isFirstYearStudent(studentYearLevel);
 
     return deps.some(dep => {
-      if (dep === 'ROTC/CWTS' && !isFirstYear) {
+      if (dep === 'ROTC/CWTS' && studentYearLevel && !isFirstYear) {
         return false;
       }
       if (deptCode) {
@@ -716,11 +784,11 @@ export const AppProvider = ({ children }) => {
     // Determine year level if not explicitly passed
     let checkYearLevel = yearLevel;
     if (!checkYearLevel && currentUser?.roleType === 'Student') {
-      checkYearLevel = currentUser.yearLevel || '';
+      checkYearLevel = currentUser.yearLevel || currentUser.year_level || '';
     }
 
-    const isFirstYear = (checkYearLevel || '').trim().toLowerCase().includes('1st') || (checkYearLevel || '').trim() === '1';
-    if (!isFirstYear) {
+    // Only apply the ROTC/CWTS exemption when we actually know the student's year level
+    if (checkYearLevel && !isFirstYearStudent(checkYearLevel)) {
       deps = deps.filter(dep => dep !== 'ROTC/CWTS');
     }
     return deps;

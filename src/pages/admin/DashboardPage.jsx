@@ -5,12 +5,12 @@ import * as XLSX from 'xlsx';
 import { DashboardIcon, StudentsIcon, PenIcon, ShieldIcon, BookIcon, BuildingIcon, FileCheckIcon, FileTextIcon, SunIcon, MoonIcon, CheckCircleIcon, XCircleIcon, AlertTriangleIcon, CalendarIcon, UserIcon, UsersIcon, KeyIcon, LogOutIcon, EyeIcon, EyeOffIcon, PlusIcon, SaveIcon, Trash2Icon, FileSignatureIcon, UploadIcon, DownloadIcon, ChevronRightIcon, SearchIcon, MenuIcon, XIcon, SettingsIcon, ShieldCheckIcon, LockIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import { Card, FormModal } from '../../components/Navigation';
-import { getAccountStatus, resolveStudentDeptCode, getOfficeClearanceStatus } from '../../utils/helpers';
+import { getAccountStatus, resolveStudentDeptCode, getOfficeClearanceStatus, getEffectiveOfficesForStudent, isOfficeApplicableToStudent } from '../../utils/helpers';
 import bcrypt from 'bcryptjs';
 
 const DashboardPage = () => {
   const navigate = useNavigate();
-  const { signingEnabled, setSigningEnabled, students, setStudents, departments, showToast, offices, signatories, validators, adminUsers, showConfirm, logAction, currentUser } = useContext(AppContext);
+  const { signingEnabled, setSigningEnabled, students, setStudents, setRequirements, departments, showToast, offices, signatories, validators, adminUsers, showConfirm, logAction, currentUser } = useContext(AppContext);
   const isSuperAdmin = currentUser?.role === 'Super Admin';
 
   const getStudentOfficeStatus = (student, office) => {
@@ -40,8 +40,9 @@ const DashboardPage = () => {
       const wb1 = XLSX.utils.book_new();
       const studentHeaders = ['Student ID', 'Name', 'Course', 'Year Level', 'Email', 'Overall Status', ...offices.map(o => `[${o}]`), 'Account Expiry'];
       const studentRows = students.map(s => {
-        const cleared = offices.filter(o => getStudentOfficeStatus(s, o) === 'Cleared').length;
-        const total = offices.length;
+        const effectiveOffices = getEffectiveOfficesForStudent(s, offices, departments, signatories);
+        const cleared = effectiveOffices.filter(o => getStudentOfficeStatus(s, o) === 'Cleared').length;
+        const total = effectiveOffices.length;
         const overallStatus = total === 0 ? 'N/A' : cleared === total ? '100% Cleared' : `${Math.round((cleared / total) * 100)}% (${cleared}/${total})`;
         return [
           s.id,
@@ -50,7 +51,7 @@ const DashboardPage = () => {
           s.year_level || s.yearLevel || '—',
           s.email || '—',
           overallStatus,
-          ...offices.map(o => getStudentOfficeStatus(s, o)),
+          ...offices.map(o => (!isOfficeApplicableToStudent(o, s) ? 'N/A' : getStudentOfficeStatus(s, o))),
           s.expiration_date ? formatTime(s.expiration_date) : '—'
         ];
       });
@@ -123,57 +124,86 @@ const DashboardPage = () => {
 
 
 
+  const bottleneckOffices = (offices || [])
+    .map(office => {
+      const applicableStudents = students.filter(s => isOfficeApplicableToStudent(office, s));
+      const total = applicableStudents.length;
+      const cleared = applicableStudents.filter(s => getStudentOfficeStatus(s, office) === 'Cleared').length;
+      const pending = Math.max(0, total - cleared);
+      const pct = total === 0 ? 0 : Math.round((cleared / total) * 100);
+      return { office, total, cleared, pending, pct };
+    })
+    .sort((a, b) => b.pending - a.pending)
+    .slice(0, 6);
+
   return (
-    <div className="animate-fade-in space-y-8">
+    <div className="animate-fade-in space-y-6">
       <div>
-        <h2 className="text-3xl font-black text-slate-800 dark:text-white">System Overview</h2>
-        <p className="text-slate-500 dark:text-slate-400">Clearance Management Analytics</p>
+        <h2 className="font-academic text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">System Overview</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Real-time clearance progress and administrative controls</p>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-6">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
         {[
-          { title: "Registered Students", val: students.length, color: "border-blue-500 text-blue-600 dark:text-blue-400" },
-          { title: "System Signatories", val: signatories.length, color: "border-purple-500 text-purple-600 dark:text-purple-400" },
-          { title: "Validators", val: validators.length, color: "border-cyan-500 text-cyan-600 dark:text-cyan-400" },
-          { title: "Active Accounts", val: students.filter(s => getAccountStatus(s) === 'Active').length, color: "border-emerald-500 text-emerald-600 dark:text-emerald-400" },
-          { title: "Deactivated / Expired", val: students.filter(s => getAccountStatus(s) !== 'Active').length, color: "border-rose-500 text-rose-600 dark:text-rose-400" },
-          { title: "100% Cleared", val: students.filter(s => {
-              // Build the effective office list for this student (global + dept-scoped)
-              const sCode = resolveStudentDeptCode(s, departments).toLowerCase();
-              const deptScopedForStudent = signatories
-                .filter(sig => ['Dept. Dean','Dept. Treasurer','Dept. Governor','Dept. Adviser'].includes(sig.role) && (sig.dept_code||'').trim().toLowerCase() === sCode)
-                .map(sig => sig.office).filter(Boolean);
-              const allOffices = [...new Set([...offices, ...deptScopedForStudent])];
+          { title: "Registered Students", val: students.length, accent: "border-t-svci-navy", text: "text-svci-navy dark:text-blue-400" },
+          { title: "System Signatories", val: signatories.length, accent: "border-t-indigo-600", text: "text-indigo-700 dark:text-indigo-400" },
+          { title: "Validators", val: validators.length, accent: "border-t-cyan-600", text: "text-cyan-700 dark:text-cyan-400" },
+          { title: "Active Accounts", val: students.filter(s => getAccountStatus(s) === 'Active').length, accent: "border-t-emerald-600", text: "text-emerald-700 dark:text-emerald-400" },
+          { title: "Inactive / Expired", val: students.filter(s => getAccountStatus(s) !== 'Active').length, accent: "border-t-rose-600", text: "text-rose-700 dark:text-rose-400" },
+          { title: "Fully Cleared", val: students.filter(s => {
+              const allOffices = getEffectiveOfficesForStudent(s, offices, departments, signatories);
               return allOffices.length > 0 && allOffices.every(o => getStudentOfficeStatus(s, o) === 'Cleared');
-            }).length, color: "border-teal-500 text-teal-600 dark:text-teal-400" }
+            }).length, accent: "border-t-svci-gold", text: "text-emerald-700 dark:text-emerald-400" }
         ].map((s, i) => (
-          <Card key={i} className={`border-l-4 ${s.color.split(' ')[0]}`}>
-            <p className="text-[10px] text-slate-500 dark:text-slate-400 font-black uppercase tracking-widest leading-tight">{s.title}</p>
-            <h2 className={`text-4xl font-black mt-2 ${s.color.split(' ').slice(1).join(' ')}`}>{s.val}</h2>
+          <Card key={i} className={`!p-4 border-t-2 ${s.accent}`}>
+            <p className="text-xs text-slate-600 dark:text-slate-400 font-semibold leading-snug">{s.title}</p>
+            <p className={`text-3xl font-bold mt-2 tabular-nums ${s.text}`}>{s.val}</p>
           </Card>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
-          <h3 className="font-bold text-lg mb-4 text-slate-800 dark:text-white">Quick Navigation</h3>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <button onClick={() => navigate('/students')} className="flex items-center gap-2 p-3 text-left border dark:border-slate-600 rounded-lg font-bold hover:bg-slate-50 dark:hover:bg-slate-700 dark:text-white transition text-xs"><StudentsIcon className="w-5 h-5 text-slate-500" /> Students</button>
-            <button onClick={() => navigate('/eligible-students')} className="flex items-center gap-2 p-3 text-left border dark:border-slate-600 rounded-lg font-bold hover:bg-slate-50 dark:hover:bg-slate-700 dark:text-white transition text-xs"><UsersIcon className="w-5 h-5 text-indigo-500" /> Student Registry</button>
-            <button onClick={() => navigate('/signatories')} className="flex items-center gap-2 p-3 text-left border dark:border-slate-600 rounded-lg font-bold hover:bg-slate-50 dark:hover:bg-slate-700 dark:text-white transition text-xs"><PenIcon className="w-5 h-5 text-slate-500" /> Signatories</button>
-            <button onClick={() => navigate('/validators')} className="flex items-center gap-2 p-3 text-left border dark:border-slate-600 rounded-lg font-bold hover:bg-slate-50 dark:hover:bg-slate-700 dark:text-white transition text-xs"><ShieldCheckIcon className="w-5 h-5 text-slate-500" /> Validators</button>
-            <button onClick={() => navigate('/dependencies')} className="flex items-center gap-2 p-3 text-left border dark:border-slate-600 rounded-lg font-bold hover:bg-slate-50 dark:hover:bg-slate-700 dark:text-white transition text-xs"><LockIcon className="w-5 h-5 text-slate-500" /> Dependencies</button>
-            <button onClick={() => navigate('/requirements')} className="flex items-center gap-2 p-3 text-left border dark:border-slate-600 rounded-lg font-bold hover:bg-slate-50 dark:hover:bg-slate-700 dark:text-white transition text-xs"><FileCheckIcon className="w-5 h-5 text-slate-500" /> Requirements</button>
-            <button onClick={() => navigate('/admin')} className="flex items-center gap-2 p-3 text-left border dark:border-slate-600 rounded-lg font-bold hover:bg-slate-50 dark:hover:bg-slate-700 dark:text-white transition text-xs"><ShieldIcon className="w-5 h-5 text-slate-500" /> Admin Users</button>
-            <button onClick={() => navigate('/courses')} className="flex items-center gap-2 p-3 text-left border dark:border-slate-600 rounded-lg font-bold hover:bg-slate-50 dark:hover:bg-slate-700 dark:text-white transition text-xs"><BookIcon className="w-5 h-5 text-slate-500" /> Courses</button>
-            <button onClick={() => navigate('/departments')} className="flex items-center gap-2 p-3 text-left border dark:border-slate-600 rounded-lg font-bold hover:bg-slate-50 dark:hover:bg-slate-700 dark:text-white transition text-xs"><BuildingIcon className="w-5 h-5 text-slate-500" /> Departments</button>
-            <button onClick={() => navigate('/year-levels')} className="flex items-center gap-2 p-3 text-left border dark:border-slate-600 rounded-lg font-bold hover:bg-slate-50 dark:hover:bg-slate-700 dark:text-white transition text-xs"><CalendarIcon className="w-5 h-5 text-slate-500" /> Year Levels</button>
-            <button onClick={() => navigate('/logs')} className="flex items-center gap-2 p-3 text-left border dark:border-slate-600 rounded-lg font-bold hover:bg-slate-50 dark:hover:bg-slate-700 dark:text-white transition text-xs"><FileTextIcon className="w-5 h-5 text-slate-500" /> Audit Logs</button>
+          <div className="flex items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-100 dark:border-slate-800">
+            <div>
+              <h3 className="font-semibold text-base text-slate-900 dark:text-white">Clearance Bottlenecks</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Offices with the highest pending student queues</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/students')}
+              className="text-xs font-semibold text-svci-navy dark:text-blue-400 hover:underline cursor-pointer shrink-0"
+            >
+              View masterlist
+            </button>
           </div>
+
+          {bottleneckOffices.length === 0 ? (
+            <p className="text-sm text-slate-500 dark:text-slate-400 py-8 text-center">No offices configured yet.</p>
+          ) : (
+            <div className="space-y-3.5">
+              {bottleneckOffices.map(item => (
+                <div key={item.office} className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">{item.office}</span>
+                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 tabular-nums shrink-0">
+                      {item.pending} pending · {item.pct}% cleared
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full origin-left transition-transform duration-300 ${item.pct === 100 ? 'bg-emerald-600' : 'bg-svci-navy dark:bg-blue-500'}`}
+                      style={{ transform: `scaleX(${item.pct / 100})` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
 
-        <Card className="border-rose-200 dark:border-rose-900/50 bg-rose-50/50 dark:bg-rose-950/20">
-          <h3 className="font-bold text-lg text-rose-700 dark:text-rose-400 mb-4 border-b border-rose-200 dark:border-rose-900/50 pb-2">System Controls</h3>
+        <Card className="border-rose-200/80 dark:border-rose-900/50 bg-rose-50/40 dark:bg-rose-950/15">
+          <h3 className="font-semibold text-base text-rose-800 dark:text-rose-300 mb-4 border-b border-rose-200/80 dark:border-rose-900/50 pb-3">System Controls</h3>
           <div className="space-y-3">
             <button 
               disabled={!isSuperAdmin}
@@ -187,10 +217,10 @@ const DashboardPage = () => {
                   if (logAction) logAction({ name: currentUser?.name || 'Admin', roleType: 'Admin' }, `System Settings`, `Global Clearance Signing ${newVal ? 'Enabled' : 'Disabled'}`);
                 }
               }} 
-              className={`flex justify-center items-center gap-2 w-full py-3 rounded-xl font-bold shadow-sm transition-all ${!isSuperAdmin ? 'opacity-50 cursor-not-allowed bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500' : (signingEnabled ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400 hover:bg-emerald-200' : 'bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-400 hover:bg-rose-200')}`}
+              className={`flex justify-center items-center gap-2 w-full py-2.5 text-sm rounded-xl font-semibold shadow-sm transition-colors cursor-pointer ${!isSuperAdmin ? 'opacity-50 cursor-not-allowed bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500' : (signingEnabled ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 hover:bg-emerald-200' : 'bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300 hover:bg-rose-200')}`}
               title={!isSuperAdmin ? "Only Super Admin can change global signing settings" : ""}
             >
-              {signingEnabled ? <><CheckCircleIcon className="w-5 h-5" /> Clearance Signing is ACTIVE</> : <><XCircleIcon className="w-5 h-5" /> Clearance Signing is DISABLED</>}
+              {signingEnabled ? <><CheckCircleIcon className="w-4 h-4" /> Clearance Signing is Active</> : <><XCircleIcon className="w-4 h-4" /> Clearance Signing is Disabled</>}
             </button>
             <button 
               disabled={!isSuperAdmin}
@@ -269,6 +299,13 @@ const DashboardPage = () => {
                   if (hasStudentError || hasReqError) {
                     showToast('Semester reset completed with some errors. Check the exported backup.', 'error');
                   } else {
+                    setStudents(prev => prev.map(s => ({
+                      ...s,
+                      office_clearances: { ...freshClearances },
+                      requirement_approvals: {},
+                      status: 'PENDING'
+                    })));
+                    if (typeof setRequirements === 'function') setRequirements([]);
                     if (logAction) logAction(currentUser, 'System Reset', `Reset all ${allIds.length} student clearances and deleted all requirements for a new semester. Pre-reset Excel backup was auto-exported.`);
                     showToast('Semester reset done. Backup Excel exported successfully.');
                   }
@@ -311,8 +348,8 @@ const DashboardPage = () => {
 
       <Card>
         <div className="flex justify-between items-center mb-6">
-          <h3 className="font-bold text-lg text-slate-800 dark:text-white">Registered Students</h3>
-          <button onClick={() => navigate('/students')} className="text-sm font-bold text-[#092B9C] dark:text-blue-400 hover:underline">View All &rarr;</button>
+          <h3 className="font-semibold text-base text-slate-900 dark:text-white">Registered Students</h3>
+          <button onClick={() => navigate('/students')} className="text-sm font-semibold text-svci-navy dark:text-blue-400 hover:underline">View all students</button>
         </div>
         <div className="overflow-x-auto border dark:border-slate-700 rounded-lg">
           <table className="w-full text-left text-sm whitespace-nowrap">
@@ -332,8 +369,9 @@ const DashboardPage = () => {
                   <td className="p-4">{student.course}</td>
                   <td className="p-4">
                    {(() => {
-                     const signedCount = offices.filter(o => getStudentOfficeStatus(student, o) === 'Cleared').length;
-                     const total = offices.length;
+                     const effectiveOffices = getEffectiveOfficesForStudent(student, offices, departments, signatories);
+                     const signedCount = effectiveOffices.filter(o => getStudentOfficeStatus(student, o) === 'Cleared').length;
+                     const total = effectiveOffices.length;
                      const percentage = total === 0 ? 0 : Math.round((signedCount / total) * 100);
                      const colorClass = percentage === 100 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400' : percentage >= 50 ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-400' : 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-400';
                      const barColor = percentage === 100 ? 'bg-emerald-500' : percentage >= 50 ? 'bg-amber-500' : 'bg-rose-500';
@@ -343,7 +381,7 @@ const DashboardPage = () => {
                            {percentage}%
                          </span>
                          <div className="flex-1 h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                           <div className={`h-full rounded-full transition-all duration-500 ${barColor}`} style={{ width: `${percentage}%` }}></div>
+                           <div className={`h-full rounded-full transition-colors duration-500 ${barColor}`} style={{ width: `${percentage}%` }}></div>
                          </div>
                        </div>
                      );

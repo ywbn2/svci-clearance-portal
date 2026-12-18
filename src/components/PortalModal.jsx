@@ -5,24 +5,24 @@ import { AlertTriangleIcon, KeyIcon, EyeIcon, EyeOffIcon } from '../icons';
 
 const VARIANTS = {
   primary: {
-    header: 'bg-blue-600',
+    header: 'bg-svci-navy border-b border-svci-gold/40',
     subtitle: 'text-blue-100/90',
-    labelAccent: 'text-blue-700/80 dark:text-blue-400',
-    targetBorder: 'border-blue-200/70 dark:border-blue-800/40',
-    targetBg: 'bg-gradient-to-br from-blue-50 via-white to-blue-50 dark:from-blue-950/30 dark:via-slate-900 dark:to-blue-950/20',
-    avatarBg: 'bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 border-blue-200/80 dark:border-blue-700/50',
-    confirmBtn: 'bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-900/20',
-    focusRing: 'focus:border-blue-500 dark:focus:border-blue-400 focus:ring-4 focus:ring-blue-500/15',
+    labelAccent: 'text-svci-navy dark:text-blue-300',
+    targetBorder: 'border-slate-200 dark:border-slate-700/80',
+    targetBg: 'bg-slate-50/90 dark:bg-slate-800/60',
+    avatarBg: 'bg-svci-navy/10 dark:bg-blue-900/40 text-svci-navy dark:text-blue-300 border-svci-navy/20 dark:border-blue-700/50',
+    confirmBtn: 'bg-svci-navy hover:bg-svci-navy-hover shadow-sm',
+    focusRing: 'focus:border-svci-navy dark:focus:border-blue-400 focus:ring-2 focus:ring-svci-navy/20',
   },
   danger: {
-    header: 'bg-rose-600',
+    header: 'bg-rose-700 border-b border-rose-500/30',
     subtitle: 'text-rose-100/90',
-    labelAccent: 'text-rose-700/80 dark:text-rose-400',
-    targetBorder: 'border-rose-200/70 dark:border-rose-800/40',
-    targetBg: 'bg-gradient-to-br from-rose-50 via-white to-rose-50 dark:from-rose-950/30 dark:via-slate-900 dark:to-rose-950/20',
+    labelAccent: 'text-rose-700 dark:text-rose-300',
+    targetBorder: 'border-rose-200/80 dark:border-rose-800/50',
+    targetBg: 'bg-rose-50/60 dark:bg-rose-950/30',
     avatarBg: 'bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-700/50',
-    confirmBtn: 'bg-rose-600 hover:bg-rose-700 shadow-lg shadow-rose-900/20',
-    focusRing: 'focus:border-rose-500 dark:focus:border-rose-400 focus:ring-4 focus:ring-rose-500/15',
+    confirmBtn: 'bg-rose-600 hover:bg-rose-700 shadow-sm',
+    focusRing: 'focus:border-rose-500 dark:focus:border-rose-400 focus:ring-2 focus:ring-rose-500/20',
   },
 };
 
@@ -47,14 +47,14 @@ export const ModalPortal = ({ children }) => {
 };
 
 export const modalLabelClass =
-  'block text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2';
+  'block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5';
 
 export const modalInputClass =
-  'w-full p-4 border-2 border-slate-200 dark:border-slate-700 focus:border-blue-500 dark:focus:border-blue-400 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-medium outline-none transition shadow-inner focus:ring-4 focus:ring-blue-500/15';
+  'w-full px-3.5 py-3 border border-slate-300 dark:border-slate-700 focus:border-svci-navy dark:focus:border-blue-400 rounded-xl bg-white dark:bg-slate-800 dark:text-white text-sm font-medium outline-none transition-colors focus:ring-2 focus:ring-svci-navy/15';
 
 export const ModalBackdrop = ({ onClose, children, className = '' }) => (
   <div
-    className={`flex justify-center items-start overflow-y-auto p-4 animate-fade-in bg-black/30 dark:bg-black/60 backdrop-blur-sm ${className}`}
+    className={`flex justify-center items-start overflow-y-auto p-4 animate-fade-in bg-slate-950/55 dark:bg-slate-950/75 ${className}`}
     style={{ position: 'fixed', inset: 0, zIndex: 9999 }}
     onClick={onClose}
   >
@@ -65,17 +65,17 @@ export const ModalBackdrop = ({ onClose, children, className = '' }) => (
 export const ModalTarget = ({ label, title, subtitle, initials, variant = 'primary' }) => {
   const v = VARIANTS[variant] || VARIANTS.primary;
   return (
-    <div className={`rounded-2xl border ${v.targetBorder} ${v.targetBg} p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-none`}>
-      <p className={`text-xs font-black uppercase tracking-widest ${v.labelAccent} mb-3`}>{label}</p>
+    <div className={`rounded-xl border ${v.targetBorder} ${v.targetBg} p-4`}>
+      <p className={`text-xs font-semibold ${v.labelAccent} mb-2`}>{label}</p>
       <div className="flex items-center gap-3">
         {initials && (
-          <div className={`w-11 h-11 rounded-full ${v.avatarBg} flex items-center justify-center font-black text-sm shrink-0 border shadow-sm`}>
+          <div className={`w-10 h-10 rounded-full ${v.avatarBg} flex items-center justify-center font-bold text-sm shrink-0 border`}>
             {initials}
           </div>
         )}
         <div className="min-w-0">
-          {title && <p className="font-black text-base text-slate-800 dark:text-white truncate">{title}</p>}
-          {subtitle && <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>}
+          {title && <p className="font-bold text-base text-slate-900 dark:text-white truncate">{title}</p>}
+          {subtitle && <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">{subtitle}</p>}
         </div>
       </div>
     </div>
@@ -101,7 +101,7 @@ export const ModalFooter = ({
       <button
         type="button"
         onClick={onCancel}
-        className="flex-1 py-3 text-slate-700 dark:text-white font-bold border border-slate-200 dark:border-slate-600 rounded-2xl bg-white dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors duration-150"
+        className="flex-1 py-2.5 text-sm text-slate-700 dark:text-slate-200 font-semibold border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer"
       >
         {cancelText}
       </button>
@@ -109,7 +109,7 @@ export const ModalFooter = ({
         type="button"
         onClick={onConfirm}
         disabled={confirmDisabled || loading}
-        className={`flex-1 py-3 text-white font-bold rounded-2xl transition disabled:opacity-50 disabled:cursor-not-allowed ${v.confirmBtn}`}
+        className={`flex-1 py-2.5 text-sm text-white font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${v.confirmBtn}`}
       >
         {loading ? 'Please wait…' : confirmText}
       </button>
@@ -145,21 +145,21 @@ export const FormModal = ({
         onClose={stopBackdropClose ? undefined : onClose}
       >
         <div
-          className={`w-full ${SIZE_CLASS[size] || SIZE_CLASS.md} bg-white dark:bg-slate-900 rounded-3xl shadow-[0_32px_80px_rgba(0,0,0,0.28)] border border-slate-200/60 dark:border-slate-700/60 overflow-hidden my-auto`}
+          className={`w-full ${SIZE_CLASS[size] || SIZE_CLASS.md} bg-white dark:bg-slate-900 rounded-2xl shadow-modal border border-slate-200/80 dark:border-slate-700/80 overflow-hidden my-auto`}
           onClick={e => e.stopPropagation()}
           role="dialog"
           aria-modal="true"
         >
-          <div className={`${v.header} px-6 pt-6 pb-5`}>
-            <div className="flex items-center gap-4">
+          <div className={`${v.header} px-6 py-5`}>
+            <div className="flex items-center gap-3.5">
               {Icon && (
-                <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/20 flex items-center justify-center shrink-0 shadow-lg">
-                  <Icon className="w-6 h-6 text-white" />
+                <div className="w-11 h-11 rounded-xl bg-white/10 border border-svci-gold/40 flex items-center justify-center shrink-0">
+                  <Icon className="w-5 h-5 text-white" />
                 </div>
               )}
               <div className="min-w-0">
-                <h2 className="text-xl font-black text-white tracking-tight">{title}</h2>
-                {subtitle && <p className={`${v.subtitle} text-sm font-medium mt-0.5`}>{subtitle}</p>}
+                <h2 className="text-lg font-bold text-white tracking-tight">{title}</h2>
+                {subtitle && <p className={`${v.subtitle} text-xs font-medium mt-0.5`}>{subtitle}</p>}
               </div>
             </div>
           </div>
@@ -207,25 +207,25 @@ export const Modal = ({
     <ModalPortal>
       <ModalBackdrop onClose={onCancel}>
         <div
-          className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-[0_32px_80px_rgba(0,0,0,0.28)] border border-slate-200/60 dark:border-slate-700/60 overflow-hidden my-auto"
+          className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-modal border border-slate-200/80 dark:border-slate-700/80 overflow-hidden my-auto"
           onClick={e => e.stopPropagation()}
           role="alertdialog"
           aria-modal="true"
         >
-          <div className={`${v.header} px-6 pt-6 pb-5`}>
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/20 flex items-center justify-center shrink-0 shadow-lg">
+          <div className={`${v.header} px-6 py-5`}>
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
                 {DefaultIcon ? (
-                  <DefaultIcon className="w-6 h-6 text-white" />
+                  <DefaultIcon className="w-5 h-5 text-white" />
                 ) : (
-                  <svg className="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <svg aria-hidden="true" className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
                 )}
               </div>
               <div>
-                <h2 className="text-xl font-black text-white tracking-tight">{title}</h2>
-                <p className={`${v.subtitle} text-sm font-medium mt-0.5`}>
+                <h2 className="text-lg font-bold text-white tracking-tight">{title}</h2>
+                <p className={`${v.subtitle} text-xs font-medium mt-0.5`}>
                   {isDanger ? 'This action may be permanent' : 'Please review before continuing'}
                 </p>
               </div>

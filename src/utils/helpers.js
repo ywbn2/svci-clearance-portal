@@ -66,6 +66,37 @@ export const resolveStudentDeptCode = (student, departments = []) => {
   return matched ? matched.code : raw;
 };
 
+export const isFirstYearStudent = (yearLevel) => {
+  const v = String(yearLevel || '').trim().toLowerCase();
+  return v.includes('1st') || v === '1';
+};
+
+export const isOfficeApplicableToStudent = (office, student) => {
+  if (office === 'ROTC/CWTS') {
+    return isFirstYearStudent(student?.yearLevel || student?.year_level);
+  }
+  return true;
+};
+
+export const getEffectiveOfficesForStudent = (student, offices = [], departments = [], signatories = []) => {
+  const sCode = resolveStudentDeptCode(student, departments).toLowerCase();
+  const deptOff = sCode
+    ? (signatories || [])
+        .filter(sig => (sig.dept_code || '').trim().toLowerCase() === sCode)
+        .map(sig => sig.office)
+        .filter(Boolean)
+    : [];
+  const merged = [...new Set([...(offices || []), ...deptOff])];
+  return merged.filter(o => isOfficeApplicableToStudent(o, student));
+};
+
+export const isStudentInDepartmentScope = (student, deptCode, departments = []) => {
+  const cleanTarget = cleanDeptValue(deptCode).toLowerCase();
+  if (!cleanTarget) return true;
+  const resolved = resolveStudentDeptCode(student, departments).toLowerCase();
+  return resolved === cleanTarget;
+};
+
 /** Resolve whether an office is cleared for a student, preferring the exact dept-scoped key. */
 export const getOfficeClearanceStatus = (clearances, office, deptCode = '') => {
   const safe = clearances || {};
@@ -84,6 +115,35 @@ export const getOfficeClearanceStatus = (clearances, office, deptCode = '') => {
 
 export const isOfficeClearedForStudent = (clearances, office, deptCode = '') => {
   return getOfficeClearanceStatus(clearances, office, deptCode) === 'Cleared';
+};
+
+export const getRequirementApprovalKey = (office, deptCode = '') => {
+  const cleanCode = cleanDeptValue(deptCode);
+  return cleanCode ? `${cleanCode} ${office}` : office;
+};
+
+export const getRequirementApprovalStatus = (approvals, office, deptCode = '') => {
+  const safe = approvals || {};
+  const cleanCode = cleanDeptValue(deptCode);
+  if (cleanCode) {
+    const scopedKey = `${cleanCode} ${office}`;
+    if (Object.prototype.hasOwnProperty.call(safe, scopedKey)) {
+      return safe[scopedKey] || 'Pending';
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(safe, office)) {
+    return safe[office] || 'Pending';
+  }
+  return 'Pending';
+};
+
+export const isRequirementOverridden = (approvals, office, deptCode = '') => {
+  const safe = approvals || {};
+  const cleanCode = cleanDeptValue(deptCode);
+  if (cleanCode && Object.prototype.hasOwnProperty.call(safe, `${cleanCode} ${office}_overridden`)) {
+    return Boolean(safe[`${cleanCode} ${office}_overridden`]);
+  }
+  return Boolean(safe[`${office}_overridden`]);
 };
 
 /** Toggle department filter and sync linked course chips (admin StudentsPage behavior). */

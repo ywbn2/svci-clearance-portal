@@ -5,7 +5,6 @@ import * as XLSX from 'xlsx';
 import { AppContext } from '../../context/AppContext';
 import { Card, FormModal, modalLabelClass } from '../../components/Navigation';
 import { computeExpirationDate, getAccountStatus, getDepartmentForCourse, getRemainingDays, resolveStudentDeptCode } from '../../utils/helpers';
-import bcrypt from 'bcryptjs';
 import emailjs from '@emailjs/browser';
 
 const roleBadge = {
@@ -22,13 +21,13 @@ const statusClass = (value) => {
 };
 
 const inputClass =
-  'w-full px-3 py-2.5 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]/20 focus:border-[#092B9C] dark:focus:border-blue-500';
+  'w-full px-3 py-2.5 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy/20 focus:border-svci-navy dark:focus:border-blue-500';
 
 const selectClass =
-  'w-full px-3 py-2.5 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]/20 focus:border-[#092B9C] dark:focus:border-blue-500';
+  'w-full px-3 py-2.5 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy/20 focus:border-svci-navy dark:focus:border-blue-500';
 
 const StudentProfilePage = () => {
-  const { currentUser, setCurrentUser, students, setStudents, courses, departments, yearLevels, showToast, offices, adminUsers, logAction } = useContext(AppContext);
+  const { currentUser, setCurrentUser, students, setStudents, setSignatories, setValidators, courses, departments, yearLevels, showToast, offices, adminUsers, logAction } = useContext(AppContext);
   const isStudent = currentUser?.roleType === 'Student';
   const student = isStudent ? (students.find(s => s.id === currentUser?.id) || currentUser) : currentUser;
 
@@ -63,15 +62,21 @@ const StudentProfilePage = () => {
   const handleSendVerificationCode = async () => {
     if (!student?.email) return showToast('No email address available.', 'error');
     setSendingCode(true);
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-    setGeneratedCode(code);
     setUserCode('');
-    
+
     try {
-      const templateParams = { 
-        to_email: student.email, 
-        to_name: student.firstname || student.name || 'Student', 
-        message: `Your account verification code is: ${code}` 
+      const { data: otpRes, error: otpErr } = await supabase.rpc('create_verification_otp', {
+        p_email: student.email,
+        p_purpose: 'verify_email',
+      });
+      if (otpErr || !otpRes?.success) {
+        throw new Error(otpErr?.message || otpRes?.message || 'Failed to generate verification code.');
+      }
+      const code = otpRes.code;
+      const templateParams = {
+        to_email: student.email,
+        to_name: student.firstname || student.name || 'Student',
+        message: `Your account verification code is: ${code} (expires in 10 minutes)`
       };
       await emailjs.send(
         import.meta.env.VITE_EMAILJS_SERVICE_ID || 'service_0r4tx49',
@@ -90,19 +95,25 @@ const StudentProfilePage = () => {
   };
 
   const handleVerifyEmail = async () => {
-    if (userCode !== generatedCode) return showToast('Invalid verification code.', 'error');
+    if (!userCode.trim()) return showToast('Please enter the verification code.', 'error');
     setVerifyingEmail(true);
-    
-    const { error } = await supabase.from('students').update({ email_verified: true }).eq('id', student.id);
+
+    const { data, error } = await supabase.rpc('verify_and_consume_otp', {
+      p_email: student.email,
+      p_purpose: 'verify_email',
+      p_code: userCode.trim(),
+      p_student_id: String(student.id),
+      p_new_password: null,
+    });
     setVerifyingEmail(false);
-    
+
     if (error) return showToast('Verification failed: ' + error.message, 'error');
-    
-    // Update local state in AppContext and locally
+    if (!data?.success) return showToast(data?.message || 'Invalid verification code.', 'error');
+
     const updatedStudent = { ...student, email_verified: true };
     setStudents(students.map(s => s.id === student.id ? updatedStudent : s));
     setCurrentUser({ ...currentUser, email_verified: true });
-    
+
     showToast('Email verified successfully!', 'success');
     setShowVerifyModal(false);
     setGeneratedCode('');
@@ -121,19 +132,21 @@ const StudentProfilePage = () => {
   const handleSendEmailChangeCode = async () => {
     if (!student?.email) return showToast('No email address available.', 'error');
     setSendingEmailChangeCode(true);
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-    setEmailChangeGeneratedCode(code);
     setEmailChangeUserCode('');
-    
-    if (import.meta.env.DEV) {
-      console.log("[DEV] Email Change Verification Code:", code);
-    }
 
     try {
-      const templateParams = { 
-        to_email: student.email, 
-        to_name: student.firstname || student.name || 'Student', 
-        message: `Your authorization code to change your email address is: ${code}` 
+      const { data: otpRes, error: otpErr } = await supabase.rpc('create_verification_otp', {
+        p_email: student.email,
+        p_purpose: 'change_email',
+      });
+      if (otpErr || !otpRes?.success) {
+        throw new Error(otpErr?.message || otpRes?.message || 'Failed to generate authorization code.');
+      }
+      const code = otpRes.code;
+      const templateParams = {
+        to_email: student.email,
+        to_name: student.firstname || student.name || 'Student',
+        message: `Your authorization code to change your email address is: ${code} (expires in 10 minutes)`
       };
       await emailjs.send(
         import.meta.env.VITE_EMAILJS_SERVICE_ID || 'service_0r4tx49',
@@ -151,9 +164,19 @@ const StudentProfilePage = () => {
     }
   };
 
-  const handleVerifyEmailChangeCode = () => {
-    if (emailChangeUserCode !== emailChangeGeneratedCode) {
-      return showToast('Invalid authorization code.', 'error');
+  const handleVerifyEmailChangeCode = async () => {
+    if (!emailChangeUserCode.trim()) {
+      return showToast('Please enter the authorization code.', 'error');
+    }
+    const { data, error } = await supabase.rpc('verify_and_consume_otp', {
+      p_email: student.email,
+      p_purpose: 'change_email',
+      p_code: emailChangeUserCode.trim(),
+      p_student_id: null,
+      p_new_password: null,
+    });
+    if (error || !data?.success) {
+      return showToast(error?.message || data?.message || 'Invalid authorization code.', 'error');
     }
     setShowEmailChangeVerifyModal(false);
     setShowEditEmailModal(true);
@@ -259,8 +282,12 @@ const StudentProfilePage = () => {
     };
 
     if (yearChanged) {
-      const baseDate = student?.signup_date || new Date().toISOString().split('T')[0];
-      updatePayload.expiration_date = computeExpirationDate(baseDate, academicForm.yearLevel);
+      const todayStr = new Date().toISOString().split('T')[0];
+      const baseDate = student?.signup_date || todayStr;
+      const computedExp = computeExpirationDate(baseDate, academicForm.yearLevel);
+      // Never shorten an active student's expiration date into the past (prevents accidental self-lockout)
+      const currentExp = student?.expiration_date || todayStr;
+      updatePayload.expiration_date = computedExp > currentExp ? computedExp : (currentExp > todayStr ? currentExp : computeExpirationDate(todayStr, academicForm.yearLevel));
     }
 
     setSavingAcademic(true);
@@ -279,18 +306,21 @@ const StudentProfilePage = () => {
   const handleSendPasswordResetCode = async () => {
     if (!student?.email) return showToast('No email address available.', 'error');
     setSendingPwCode(true);
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-    if (import.meta.env.DEV) {
-      console.log("[DEV] Password Change Code:", code);
-    }
-    setPwGeneratedCode(code);
     setPwUserCode('');
-    
+
     try {
-      const templateParams = { 
-        to_email: student.email, 
-        to_name: student.firstname || student.name || 'Student', 
-        message: `Your password change verification code is: ${code}` 
+      const { data: otpRes, error: otpErr } = await supabase.rpc('create_verification_otp', {
+        p_email: student.email,
+        p_purpose: 'reset_password',
+      });
+      if (otpErr || !otpRes?.success) {
+        throw new Error(otpErr?.message || otpRes?.message || 'Failed to generate verification code.');
+      }
+      const code = otpRes.code;
+      const templateParams = {
+        to_email: student.email,
+        to_name: student.firstname || student.name || 'Student',
+        message: `Your password change verification code is: ${code} (expires in 10 minutes)`
       };
       await emailjs.send(
         import.meta.env.VITE_EMAILJS_SERVICE_ID || 'service_0r4tx49',
@@ -309,7 +339,7 @@ const StudentProfilePage = () => {
   };
 
   const handleVerifyPasswordChangeCode = () => {
-    if (pwUserCode !== pwGeneratedCode) return showToast('Invalid verification code.', 'error');
+    if (!/^\d{6}$/.test(pwUserCode.trim())) return showToast('Please enter the 6-digit verification code.', 'error');
     setShowPwVerifyModal(false);
     setShowNewPwModal(true);
   };
@@ -318,22 +348,24 @@ const StudentProfilePage = () => {
     if (!pwForm.newPw || !pwForm.confirm) return showToast('Please fill all password fields.', 'error');
     if (pwForm.newPw !== pwForm.confirm) return showToast('New passwords do not match.', 'error');
     if (pwForm.newPw.length < 8) return showToast('Password must be at least 8 characters.', 'error');
-    
-    if (bcrypt.compareSync(pwForm.newPw, student?.password || '')) {
-      return showToast('New password must be different from current password.', 'error');
-    }
 
     setChangingPw(true);
-    const hashedPassword = bcrypt.hashSync(pwForm.newPw, 10);
-    const { error } = await supabase.from('students').update({ password: hashedPassword }).eq('id', student.id);
+    const { data, error } = await supabase.rpc('verify_and_consume_otp', {
+      p_email: student.email,
+      p_purpose: 'reset_password',
+      p_code: pwUserCode.trim(),
+      p_student_id: null,
+      p_new_password: pwForm.newPw,
+    });
     setChangingPw(false);
 
     if (error) return showToast('Failed to update password: ' + error.message, 'error');
-    
-    // Update local state
-    setStudents(students.map(s => s.id === student.id ? { ...s, password: hashedPassword } : s));
-    setCurrentUser({ ...currentUser, password: hashedPassword });
-    
+    if (!data?.success) {
+      setShowNewPwModal(false);
+      setShowPwVerifyModal(true);
+      return showToast(data?.message || 'Invalid or expired verification code.', 'error');
+    }
+
     showToast('Password changed successfully!', 'success');
     setShowNewPwModal(false);
     setPwGeneratedCode('');
@@ -346,39 +378,36 @@ const StudentProfilePage = () => {
     if (pwForm.newPw !== pwForm.confirm) return showToast('New passwords do not match.', 'error');
     if (pwForm.newPw.length < 8) return showToast('Password must be at least 8 characters.', 'error');
     if (pwForm.newPw === pwForm.current) return showToast('New password must be different from current password.', 'error');
-    if (!bcrypt.compareSync(pwForm.current, student?.password || '')) return showToast('Current password is incorrect.', 'error');
 
     setChangingPw(true);
-    const table = isSignatory ? 'signatories'
-      : isValidator ? 'validators'
-      : 'admin_users';
-
-    const hashedPassword = bcrypt.hashSync(pwForm.newPw, 10);
-    const { data, error } = await supabase.from(table).update({ password: hashedPassword }).eq('id', student.id).select('id');
+    const { data, error } = await supabase.rpc('verify_and_change_password', {
+      p_role_type: currentUser?.roleType,
+      p_user_id: String(student.id),
+      p_current_password: pwForm.current,
+      p_new_password: pwForm.newPw,
+    });
     setChangingPw(false);
-    
+
     if (error) return showToast('Failed to update password: ' + error.message, 'error');
-    if (!data || data.length === 0) return showToast('Password update was rejected or account not found.', 'error');
-    setCurrentUser({ ...currentUser, password: hashedPassword });
-    if (isStudent && setStudents) {
-      setStudents(prev => prev.map(s => (s.id === student.id ? { ...s, password: hashedPassword } : s)));
-    }
+    if (!data?.success) return showToast(data?.message || 'Current password is incorrect.', 'error');
     showToast('Password changed successfully!');
     closePwModal();
   };
 
   const handleChangeSecretKey = async () => {
     if (!keyForm.currentPassword || !keyForm.newKey) return showToast('Please fill all secret key fields.', 'error');
-    if (!bcrypt.compareSync(keyForm.currentPassword, student?.password || '')) return showToast('Current password is incorrect.', 'error');
     setChangingKey(true);
 
-    const table = isSignatory ? 'signatories' : 'validators';
-    const hashedKey = bcrypt.hashSync(keyForm.newKey, 10);
-    const { data, error } = await supabase.from(table).update({ secret_key: hashedKey }).eq('id', student.id).select('id');
+    const { data, error } = await supabase.rpc('verify_and_change_secret_key', {
+      p_role_type: currentUser?.roleType,
+      p_user_id: String(student.id),
+      p_current_password: keyForm.currentPassword,
+      p_new_secret_key: keyForm.newKey,
+    });
     setChangingKey(false);
+
     if (error) return showToast('Failed to update secret key: ' + error.message, 'error');
-    if (!data || data.length === 0) return showToast('Secret key update was rejected or account not found.', 'error');
-    setCurrentUser({ ...currentUser, secret_key: hashedKey });
+    if (!data?.success) return showToast(data?.message || 'Current password is incorrect.', 'error');
     showToast('Secret key changed successfully!');
     closeKeyModal();
   };
@@ -404,6 +433,9 @@ const StudentProfilePage = () => {
       return new Date(ts).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' });
     };
 
+    let studentsOk = false;
+    let logsOk = false;
+
     try {
       const wb1 = XLSX.utils.book_new();
       const studentHeaders = ['Student ID', 'Name', 'Course', 'Year Level', 'Email', 'Overall Status', ...offices.map(o => `[${o}]`), 'Account Expiry'];
@@ -419,7 +451,7 @@ const StudentProfilePage = () => {
           s.email || '—',
           overallStatus,
           ...offices.map(o => getStudentOfficeStatus(s, o)),
-          s.expiry_date ? formatTime(s.expiry_date) : '—'
+          s.expiration_date ? formatTime(s.expiration_date) : '—'
         ];
       });
       const ws1 = XLSX.utils.aoa_to_sheet([studentHeaders, ...studentRows]);
@@ -429,6 +461,7 @@ const StudentProfilePage = () => {
       ];
       XLSX.utils.book_append_sheet(wb1, ws1, 'Student Clearance Status');
       XLSX.writeFile(wb1, `${filePrefix}_Students_${today}.xlsx`);
+      studentsOk = true;
     } catch (err) {
       showToast(`Student export failed: ${err.message}`, 'error');
     }
@@ -476,31 +509,55 @@ const StudentProfilePage = () => {
       ];
       XLSX.utils.book_append_sheet(wb2, ws2, 'Audit Logs');
       XLSX.writeFile(wb2, `${filePrefix}_AuditLogs_${today}.xlsx`);
+      logsOk = true;
     } catch (err) {
       showToast(`Audit log export failed: ${err.message}`, 'error');
     }
+
+    return { ok: studentsOk && logsOk, studentsOk, logsOk };
   };
 
   const handleWipeConfirm = async () => {
-    const adminRecord = adminUsers.find(
-      u => (u.id === currentUser?.id || u.email === currentUser?.email) && u.role === 'Super Admin'
-    );
-    const expectedPassword = adminRecord?.password || currentUser?.password || '';
-    if (!expectedPassword || !bcrypt.compareSync(wipePassword.trim(), expectedPassword)) {
-      showToast('Incorrect password. Wipe was NOT performed.', 'error');
+    if (!wipePassword.trim()) {
+      showToast('Please enter your Super Admin password.', 'error');
       return;
     }
 
     setWiping(true);
-    await exportBackupExcel('SVCI_PreWipe_Backup');
-
-    const allIds = students.map(s => s.id);
-    for (let i = 0; i < allIds.length; i += 100) {
-      await supabase.from('students').delete().in('id', allIds.slice(i, i + 100));
+    const { data: authRes, error: authErr } = await supabase.rpc('verify_super_admin_password', {
+      p_admin_id: String(currentUser?.id || ''),
+      p_password: wipePassword.trim(),
+    });
+    if (authErr || !authRes?.success) {
+      setWiping(false);
+      showToast(authErr?.message || authRes?.message || 'Incorrect password. Wipe was NOT performed.', 'error');
+      return;
     }
 
-    if (logAction) logAction(currentUser, 'System Wipe', `Permanently deleted all ${allIds.length} student accounts. Pre-wipe Excel backup was auto-exported.`);
-    showToast('All student data wiped. Backup Excel exported successfully.', 'success');
+    const backup = await exportBackupExcel('SVCI_PreWipe_Backup');
+    if (!backup.ok) {
+      setWiping(false);
+      showToast('Backup export failed. Wipe was aborted to prevent data loss.', 'error');
+      return;
+    }
+
+    const allIds = students.map(s => s.id);
+    let hasDeleteError = false;
+    for (let i = 0; i < allIds.length; i += 100) {
+      const { error } = await supabase.from('students').delete().in('id', allIds.slice(i, i + 100));
+      if (error) {
+        hasDeleteError = true;
+        console.error('Wipe batch delete failed:', error);
+      }
+    }
+
+    if (hasDeleteError) {
+      showToast('Some student records could not be deleted. Check the exported backup.', 'error');
+    } else {
+      setStudents([]);
+      if (logAction) logAction(currentUser, 'System Wipe', `Permanently deleted all ${allIds.length} student accounts. Pre-wipe Excel backup was auto-exported.`);
+      showToast('All student data wiped. Backup Excel exported successfully.', 'success');
+    }
 
     setWiping(false);
     setShowWipeModal(false);
@@ -582,10 +639,10 @@ const StudentProfilePage = () => {
       <div className="w-full space-y-6 pb-10 animate-fade-in">
         {/* Profile header */}
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
-          <div className="h-1 bg-[#092B9C] dark:bg-blue-600" />
+          <div className="h-1 bg-svci-navy dark:bg-blue-600" />
           <div className="p-6 md:p-8">
             <div className="flex flex-col md:flex-row md:items-center gap-6">
-              <div className="w-20 h-20 rounded-2xl bg-[#092B9C] dark:bg-blue-600 flex items-center justify-center text-white text-2xl font-bold shrink-0 shadow-md">
+              <div className="w-20 h-20 rounded-2xl bg-svci-navy dark:bg-blue-600 flex items-center justify-center text-white text-2xl font-bold shrink-0 shadow-md">
                 {initials}
               </div>
               <div className="flex-1 min-w-0">
@@ -625,7 +682,7 @@ const StudentProfilePage = () => {
           {/* Account details */}
           <Card className="xl:col-span-2 !p-0 overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2">
-              <UserIcon className="w-5 h-5 text-[#092B9C] dark:text-blue-400" />
+              <UserIcon className="w-5 h-5 text-svci-navy dark:text-blue-400" />
               <h2 className="font-bold text-slate-900 dark:text-white">Account information</h2>
             </div>
             <dl className="px-6">
@@ -668,7 +725,7 @@ const StudentProfilePage = () => {
                           type="button"
                           onClick={handleOpenEditEmail}
                           disabled={sendingEmailChangeCode}
-                          className="px-2 py-0.5 rounded border border-[#092B9C]/20 hover:border-[#092B9C]/40 text-[#092B9C] dark:border-blue-500/20 dark:hover:border-blue-500/40 dark:text-blue-400 text-xs font-bold transition disabled:opacity-50"
+                          className="px-2 py-0.5 rounded border border-svci-navy/20 hover:border-svci-navy/40 text-svci-navy dark:border-blue-500/20 dark:hover:border-blue-500/40 dark:text-blue-400 text-xs font-bold transition disabled:opacity-50"
                         >
                           {sendingEmailChangeCode ? 'Sending...' : 'Edit'}
                         </button>
@@ -708,20 +765,9 @@ const StudentProfilePage = () => {
                     </span>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={openAcademicModal}
-                  className="w-full flex items-center gap-4 p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#092B9C]/30 dark:hover:border-blue-500/40 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition group text-left"
-                >
-                  <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 group-hover:bg-[#092B9C]/10 dark:group-hover:bg-blue-900/30 flex items-center justify-center transition">
-                    <BookIcon className="w-5 h-5 text-slate-600 dark:text-slate-300 group-hover:text-[#092B9C] dark:group-hover:text-blue-400 transition" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-slate-900 dark:text-white">Course & year level</p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Department updates automatically with your course</p>
-                  </div>
-                  <span className="text-xs font-bold text-[#092B9C] dark:text-blue-400 shrink-0">Update</span>
-                </button>
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-400">
+                  Official enrollment records (course, year level, and department) are managed by the Registrar. Contact an administrator if a correction is needed.
+                </div>
               </div>
             </Card>
           )}
@@ -746,16 +792,16 @@ const StudentProfilePage = () => {
                   }
                 }}
                 disabled={sendingPwCode}
-                className="w-full flex items-center gap-4 p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#092B9C]/30 dark:hover:border-blue-500/40 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition group text-left disabled:opacity-75 disabled:cursor-not-allowed"
+                className="w-full flex items-center gap-4 p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-svci-navy/30 dark:hover:border-blue-500/40 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition group text-left disabled:opacity-75 disabled:cursor-not-allowed"
               >
-                <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 group-hover:bg-[#092B9C]/10 dark:group-hover:bg-blue-900/30 flex items-center justify-center transition">
-                  <KeyIcon className="w-5 h-5 text-slate-600 dark:text-slate-300 group-hover:text-[#092B9C] dark:group-hover:text-blue-400 transition" />
+                <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 group-hover:bg-svci-navy/10 dark:group-hover:bg-blue-900/30 flex items-center justify-center transition">
+                  <KeyIcon className="w-5 h-5 text-slate-600 dark:text-slate-300 group-hover:text-svci-navy dark:group-hover:text-blue-400 transition" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold text-slate-900 dark:text-white">Password</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Update your login password</p>
                 </div>
-                <span className="text-xs font-bold text-[#092B9C] dark:text-blue-400 shrink-0">
+                <span className="text-xs font-bold text-svci-navy dark:text-blue-400 shrink-0">
                   {sendingPwCode ? 'Sending...' : 'Change'}
                 </span>
               </button>

@@ -70,11 +70,16 @@ const AuditLogsPage = () => {
   }, [currentUser?.id, isPersonalLogView]);
 
   const handleClearLogs = async () => {
-    const account = currentUser?.roleType === 'Validator'
-      ? validators.find(v => v.id === currentUser?.id)
-      : signatories.find(s => s.id === currentUser?.id);
-    if (!account) return showToast('Could not verify your account.', 'error');
-    if (!account.secret_key || !bcrypt.compareSync(clearKey.trim(), account.secret_key)) {
+    if (!clearKey.trim()) return showToast('Please enter your secret key.', 'error');
+    const table = currentUser?.roleType === 'Validator' ? 'validators' : 'signatories';
+    const { data: keyRow, error: keyErr } = await supabase
+      .from(table)
+      .select('secret_key')
+      .eq('id', currentUser?.id || '')
+      .maybeSingle();
+
+    if (keyErr || !keyRow?.secret_key) return showToast('Could not verify your account.', 'error');
+    if (!bcrypt.compareSync(clearKey.trim(), keyRow.secret_key)) {
       return showToast('Incorrect secret key. Logs were NOT cleared.', 'error');
     }
 
@@ -162,8 +167,8 @@ const AuditLogsPage = () => {
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
         <div className="flex items-start gap-3">
-          <div className="w-11 h-11 rounded-xl bg-[#092B9C]/10 dark:bg-blue-600/20 flex items-center justify-center shrink-0">
-            <FileTextIcon className="w-5 h-5 text-[#092B9C] dark:text-blue-400" />
+          <div className="w-11 h-11 rounded-xl bg-svci-navy/10 dark:bg-blue-600/20 flex items-center justify-center shrink-0">
+            <FileTextIcon className="w-5 h-5 text-svci-navy dark:text-blue-400" />
           </div>
           <div>
             <h1 className="text-2xl md:text-3xl font-black text-slate-900 dark:text-white tracking-tight">Audit Trail</h1>
@@ -187,7 +192,7 @@ const AuditLogsPage = () => {
               placeholder="Search by action, user, details, or IP..."
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 text-sm font-medium border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]/20 focus:border-[#092B9C] dark:focus:border-blue-500"
+              className="w-full pl-10 pr-4 py-2.5 text-sm font-medium border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy/20 focus:border-svci-navy dark:focus:border-blue-500"
             />
           </div>
           <div className="flex flex-wrap gap-2">
@@ -195,7 +200,7 @@ const AuditLogsPage = () => {
               <DownloadIcon className="w-4 h-4" />
               Export Excel
             </button>
-            <button type="button" onClick={fetchLogs} className={`${btnBase} bg-[#092B9C] hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-700 text-white`}>
+            <button type="button" onClick={fetchLogs} className={`${btnBase} bg-svci-navy hover:bg-svci-navy-hover dark:bg-blue-600 dark:hover:bg-blue-700 text-white`}>
               <RefreshIcon className="w-4 h-4" />
               Refresh
             </button>

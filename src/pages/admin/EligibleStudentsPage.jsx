@@ -76,8 +76,10 @@ const EligibleStudentsPage = () => {
     return () => { cancelled = true; };
   }, [isInitialized, refreshEligibleStudents, setEligibleStudents]);
 
+  const normalizeSchoolId = (id) => String(id || '').trim().toLowerCase();
+
   const registeredIds = useMemo(
-    () => new Set(Array.isArray(students) ? students.map(s => s.id) : []),
+    () => new Set(Array.isArray(students) ? students.map(s => normalizeSchoolId(s.id)) : []),
     [students]
   );
 
@@ -88,8 +90,9 @@ const EligibleStudentsPage = () => {
 
     return sorted.filter(s => {
       if (!s || typeof s !== 'object') return false;
-      if (statusFilter === 'registered' && !registeredIds.has(s.school_id)) return false;
-      if (statusFilter === 'not-registered' && registeredIds.has(s.school_id)) return false;
+      const normId = normalizeSchoolId(s.school_id);
+      if (statusFilter === 'registered' && !registeredIds.has(normId)) return false;
+      if (statusFilter === 'not-registered' && registeredIds.has(normId)) return false;
       if (search) {
         const idStr = String(s.school_id || '').toLowerCase();
         const firstStr = String(s.firstname || '').toLowerCase();
@@ -109,7 +112,7 @@ const EligibleStudentsPage = () => {
 
   const totalAuthorized = Array.isArray(eligibleStudents) ? eligibleStudents.length : 0;
   const signedUpCount = Array.isArray(eligibleStudents)
-    ? eligibleStudents.filter(e => registeredIds.has(e.school_id)).length
+    ? eligibleStudents.filter(e => registeredIds.has(normalizeSchoolId(e.school_id))).length
     : 0;
 
   const handleSearchChange = (e) => {
@@ -143,7 +146,7 @@ const EligibleStudentsPage = () => {
         parsedData.forEach(row => {
           if (!row || typeof row !== 'object') return;
           const keys = Object.keys(row);
-          const getIdKey = keys.find(k => k.toLowerCase().includes('id'));
+          const getIdKey = keys.find(k => /\b(school[\s_-]*id|student[\s_-]*id|id[\s_-]*no|id[\s_-]*number|id)\b/i.test(k.trim()));
           const getFirstKey = keys.find(k => k.toLowerCase().includes('first'));
           const getLastKey = keys.find(k => k.toLowerCase().includes('last'));
           if (getIdKey && getFirstKey && getLastKey) {
@@ -372,7 +375,7 @@ const EligibleStudentsPage = () => {
   };
 
   const filterTabs = [
-    { key: 'all', label: 'All', activeClass: 'bg-[#092B9C] text-white shadow-sm' },
+    { key: 'all', label: 'All', activeClass: 'bg-svci-navy text-white shadow-sm' },
     { key: 'registered', label: 'Registered', activeClass: 'bg-emerald-600 text-white shadow-sm' },
     { key: 'not-registered', label: 'Pending signup', activeClass: 'bg-slate-600 text-white shadow-sm' },
   ];
@@ -381,7 +384,7 @@ const EligibleStudentsPage = () => {
     <div className="space-y-8 pb-8 animate-fade-in">
       <div className="flex flex-col lg:flex-row justify-between items-start gap-6">
         <div>
-          <h2 className="text-3xl font-black text-slate-800 dark:text-white flex items-center gap-3">
+          <h2 className="font-academic text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
             <span className="p-2.5 rounded-2xl bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400">
               <ShieldIcon className="w-7 h-7" />
             </span>
@@ -403,7 +406,7 @@ const EligibleStudentsPage = () => {
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={isProcessing}
-            className="flex items-center justify-center gap-2 px-5 py-3 bg-[#092B9C] text-white rounded-2xl font-bold hover:bg-blue-800 disabled:opacity-50 transition shadow-sm"
+            className="flex items-center justify-center gap-2 px-5 py-3 bg-svci-navy text-white rounded-2xl font-bold hover:bg-blue-800 disabled:opacity-50 transition shadow-sm"
           >
             <UploadIcon className="w-4 h-4" />
             {isProcessing ? 'Importing…' : 'Import Excel'}
@@ -459,7 +462,7 @@ const EligibleStudentsPage = () => {
             ) : (
               <>
                 <p className="text-[11px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</p>
-                <p className="text-3xl font-black text-slate-800 dark:text-white mt-1 tabular-nums">
+                <p className="font-academic text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight mt-1 tabular-nums">
                   {value.toLocaleString()}
                 </p>
                 <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-2 flex items-center gap-1">
@@ -481,7 +484,7 @@ const EligibleStudentsPage = () => {
                 placeholder="Search by ID or name…"
                 value={searchTerm}
                 onChange={handleSearchChange}
-                className="w-full pl-12 pr-4 py-3 rounded-2xl border-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 dark:text-white font-medium focus:outline-none focus:border-[#092B9C] transition"
+                className="w-full pl-12 pr-4 py-3 rounded-2xl border-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 dark:text-white font-medium focus:outline-none focus:border-svci-navy transition"
               />
             </div>
             <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl shrink-0">
@@ -490,7 +493,7 @@ const EligibleStudentsPage = () => {
                   key={key}
                   type="button"
                   onClick={() => handleStatusFilter(key)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
                     statusFilter === key ? activeClass : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
                   }`}
                 >
@@ -511,7 +514,7 @@ const EligibleStudentsPage = () => {
                 <th className="p-4 w-12 text-center">
                   <input
                     type="checkbox"
-                    className="w-4 h-4 rounded border-slate-300 text-[#092B9C] focus:ring-[#092B9C] cursor-pointer"
+                    className="w-4 h-4 rounded border-slate-300 text-svci-navy focus:ring-svci-navy cursor-pointer"
                     checked={paginatedList.length > 0 && paginatedList.every(s => selectedIds.has(s.school_id))}
                     onChange={toggleAllOnPage}
                     disabled={isLoading || paginatedList.length === 0}
@@ -543,7 +546,7 @@ const EligibleStudentsPage = () => {
                     <button
                       type="button"
                       onClick={handleOpenAdd}
-                      className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 bg-[#092B9C] text-white rounded-xl font-bold text-sm hover:bg-blue-800 transition"
+                      className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 bg-svci-navy text-white rounded-xl font-bold text-sm hover:bg-blue-800 transition"
                     >
                       <PlusIcon className="w-4 h-4" /> Add first student
                     </button>
@@ -551,7 +554,7 @@ const EligibleStudentsPage = () => {
                 </tr>
               ) : (
                 paginatedList.map((student, idx) => {
-                  const isRegistered = registeredIds.has(student.school_id);
+                  const isRegistered = registeredIds.has(normalizeSchoolId(student.school_id));
                   const fullName = [student.firstname, student.lastname].filter(Boolean).join(' ') || '—';
                   return (
                     <tr
@@ -567,7 +570,7 @@ const EligibleStudentsPage = () => {
                       <td className="p-4 text-center">
                         <input
                           type="checkbox"
-                          className="w-4 h-4 rounded border-slate-300 text-[#092B9C] focus:ring-[#092B9C] cursor-pointer"
+                          className="w-4 h-4 rounded border-slate-300 text-svci-navy focus:ring-svci-navy cursor-pointer"
                           checked={selectedIds.has(student.school_id)}
                           onChange={() => toggleSelection(student.school_id)}
                         />
@@ -590,7 +593,7 @@ const EligibleStudentsPage = () => {
                           <button
                             type="button"
                             onClick={() => handleEdit(student)}
-                            className="p-2.5 text-[#092B9C] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-xl transition"
+                            className="p-2.5 text-svci-navy dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-xl transition"
                             title="Edit"
                           >
                             <EditIcon className="w-4 h-4" />
@@ -648,7 +651,7 @@ const EligibleStudentsPage = () => {
                     value={formState.school_id}
                     onChange={e => setFormState({ ...formState, school_id: e.target.value })}
                     disabled={!!editingId}
-                    className="w-full p-4 border-2 border-slate-200 dark:border-slate-700 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-mono font-bold focus:outline-none focus:border-[#092B9C] disabled:opacity-60"
+                    className="w-full p-4 border-2 border-slate-200 dark:border-slate-700 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-mono font-bold focus:outline-none focus:border-svci-navy disabled:opacity-60"
                     placeholder="e.g. 2024-001"
                   />
                   {editingId && (
@@ -664,7 +667,7 @@ const EligibleStudentsPage = () => {
                       type="text"
                       value={formState.firstname}
                       onChange={e => setFormState({ ...formState, firstname: e.target.value })}
-                      className="w-full p-4 border-2 border-slate-200 dark:border-slate-700 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-medium focus:outline-none focus:border-[#092B9C]"
+                      className="w-full p-4 border-2 border-slate-200 dark:border-slate-700 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-medium focus:outline-none focus:border-svci-navy"
                       placeholder="Juan"
                       autoComplete="given-name"
                     />
@@ -677,7 +680,7 @@ const EligibleStudentsPage = () => {
                       type="text"
                       value={formState.lastname}
                       onChange={e => setFormState({ ...formState, lastname: e.target.value })}
-                      className="w-full p-4 border-2 border-slate-200 dark:border-slate-700 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-medium focus:outline-none focus:border-[#092B9C]"
+                      className="w-full p-4 border-2 border-slate-200 dark:border-slate-700 rounded-2xl bg-slate-50 dark:bg-slate-800 dark:text-white font-medium focus:outline-none focus:border-svci-navy"
                       placeholder="Dela Cruz"
                       autoComplete="family-name"
                     />

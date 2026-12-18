@@ -42,14 +42,14 @@ const YearLevelsPage = () => {
   return (
     <div className="space-y-6 animate-fade-in">
       <div>
-        <h2 className="text-3xl font-black text-slate-800 dark:text-white">Year Level Configuration</h2>
+        <h2 className="font-academic text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Year Level Configuration</h2>
         <p className="text-slate-500 dark:text-slate-400">Manage school year levels dynamically.</p>
       </div>
 
       <Card className="max-w-2xl">
         <div className="flex flex-col sm:flex-row gap-4 mb-8">
-          <input type="text" placeholder="e.g. 5th Year" value={newYear} onChange={e=>setNewYear(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleAdd()} className="flex-1 p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C]" />
-          <button onClick={handleAdd} className="bg-[#092B9C] hover:bg-blue-800 text-white px-6 py-3 rounded-xl font-bold transition shadow-md whitespace-nowrap">Add Level</button>
+          <input type="text" placeholder="e.g. 5th Year" value={newYear} onChange={e=>setNewYear(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleAdd()} className="flex-1 p-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy" />
+          <button onClick={handleAdd} className="bg-svci-navy hover:bg-svci-navy-hover text-white px-6 py-3 rounded-xl font-bold transition shadow-md whitespace-nowrap">Add Level</button>
         </div>
 
         <div className="space-y-3">

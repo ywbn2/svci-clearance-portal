@@ -1,17 +1,19 @@
 import React, { useState, useContext, useMemo, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { supabase } from '../../supabaseClient';
-import bcrypt from 'bcryptjs';
 import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon, LockIcon, DownloadIcon, StudentsIcon, ClockIcon, ShieldIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import * as XLSX from 'xlsx';
 import { Card, SecretKeyModal } from '../../components/Navigation';
 import { TablePagination } from '../../components/TablePagination';
-import { resolveStudentDeptCode, getDeptFilterToggleNext, paginateList } from '../../utils/helpers';
+import { resolveStudentDeptCode, getDeptFilterToggleNext, paginateList, isStudentInDepartmentScope, isFirstYearStudent, isOfficeClearedForStudent } from '../../utils/helpers';
+import { getDownstreamDependencies } from '../../utils/dependencyHelpers';
 
 
 const SignatoryStudentsPage = () => {
-  const { students, setStudents, currentUser, showToast, showConfirm, logAction, courses, departments, yearLevels, signingEnabled, validators: contextValidators, officeDependencies, isOfficeLocked, signatories } = useContext(AppContext);
-  const [search, setSearch] = useState('');
+  const { students, setStudents, currentUser, showToast, showConfirm, logAction, courses, departments, yearLevels, signingEnabled, validators: contextValidators, officeDependencies, isOfficeLocked, getOfficeDependencyList, signatories } = useContext(AppContext);
+  const [searchParams] = useSearchParams();
+  const [search, setSearch] = useState(() => searchParams.get('search') || '');
   const [selectedStudents, setSelectedStudents] = useState([]);
   
   // Use validators directly from AppContext — it already subscribes to real-time changes globally.
@@ -37,37 +39,19 @@ const SignatoryStudentsPage = () => {
   };
 
   // Dept-scoping: a signatory is dept-scoped if and only if they have a dept_code assigned.
-  // We do NOT rely on role names to determine dept-scoping — dept_code is the authoritative field.
+  // Uses resolveStudentDeptCode (course-first, then s.dept fallback) so Admin, Student, Signatory, and Validator agree.
   const actualDeptCode = (currentUser?.dept_code || '').trim();
   const isDeptSpecific = !!actualDeptCode;
-  const userDeptCode = actualDeptCode.toLowerCase(); // lowercase for case-insensitive comparison
-
-  // Keep these for optional fallback matching (when departments table is populated)
+  const userDeptCode = actualDeptCode.toLowerCase();
   const targetDept = departments.find(d => (d.code || '').toLowerCase() === userDeptCode);
-  const userDeptName = (targetDept?.name || '').trim().toLowerCase();
   const assignedCourses = targetDept?.assignedCourses || [];
 
-  // Filter students visible to this signatory.
-  // Primary match: s.dept stores the department CODE (e.g. "CSD") — compare directly with userDeptCode.
-  // s.department is ignored: it contains the string "undefined" due to a legacy data bug.
   let visibleStudents = isDeptSpecific
-    ? students.filter(s => {
-        const studentDept = (s.dept || '').trim().toLowerCase();
-        // Primary: direct dept code match
-        if (studentDept === userDeptCode) return true;
-        // Fallback: full dept name match (only useful when departments table is populated)
-        if (userDeptName && studentDept === userDeptName) return true;
-        // Fallback: assigned courses match (only useful when department_courses table is populated)
-        if (assignedCourses.length > 0 && assignedCourses.includes(s.course)) return true;
-        return false;
-      })
+    ? students.filter(s => isStudentInDepartmentScope(s, actualDeptCode, departments))
     : students;
 
   if (currentUser?.office === 'ROTC/CWTS') {
-    visibleStudents = visibleStudents.filter(s => {
-      const isFirstYear = (s.yearLevel || '').trim().toLowerCase().includes('1st') || (s.yearLevel || '').trim() === '1';
-      return isFirstYear;
-    });
+    visibleStudents = visibleStudents.filter(s => isFirstYearStudent(s.yearLevel || s.year_level));
   }
 
   // The key the RPC actually writes to in office_clearances.
@@ -150,7 +134,7 @@ const SignatoryStudentsPage = () => {
 
   const isStudentLockedForOffice = (student) => {
     const deptCode = resolveStudentDeptCode(student, departments);
-    return isOfficeLocked(currentUser?.office, student.office_clearances, deptCode);
+    return isOfficeLocked(currentUser?.office, student.office_clearances, deptCode, student.yearLevel || student.year_level);
   };
 
   // Helper: check if validator approval was specifically overridden by a signatory
@@ -313,7 +297,7 @@ const SignatoryStudentsPage = () => {
     if (actionType === 'Cleared') {
       const lockedStudents = targetStudents.filter(s => isStudentLockedForOffice(s));
       if (lockedStudents.length > 0) {
-        const prereqs = (officeDependencies?.[office] || []).join(', ');
+        const prereqs = getOfficeDependencyList(office, lockedStudents[0]?.yearLevel || lockedStudents[0]?.year_level).join(', ');
         showToast(`${lockedStudents.length} selected student(s) are locked until prerequisite office(s) are cleared: ${prereqs}.`, 'error');
         return;
       }
@@ -366,7 +350,7 @@ const SignatoryStudentsPage = () => {
 
     const lockedStudents = pendingFiltered.filter(s => isStudentLockedForOffice(s));
     if (lockedStudents.length > 0) {
-      const prereqs = (officeDependencies?.[office] || []).join(', ');
+      const prereqs = getOfficeDependencyList(office, lockedStudents[0]?.yearLevel || lockedStudents[0]?.year_level).join(', ');
       return showToast(`${lockedStudents.length} displayed student(s) are locked until prerequisite office(s) are cleared: ${prereqs}.`, 'error');
     }
 
@@ -462,14 +446,13 @@ const SignatoryStudentsPage = () => {
   };
 
   const handleRevokeAll = async () => {
-    if (filtered.length === 0) return showToast('No students to revoke.', 'error');
-    const enteredKey = await requestSecretKey({ name: `all ${filtered.length} displayed student(s)`, office_clearances: { [currentUser?.office]: 'Cleared' } }, 'Pending');
-    if (!enteredKey) return;
-    if (!await showConfirm(`Remove clearance approval for ALL ${filtered.length} displayed students at ${currentUser?.office}? This is a major action.`, 'Confirm Revoke All', true)) return;
-
     const office = currentUser?.office;
     const toUpdateIds = filtered.filter(s => getCurrentClearanceStatus(s) === 'Cleared').map(s => s.id);
     if (toUpdateIds.length === 0) return showToast('No approved students in the current view to revoke.', 'error');
+
+    const enteredKey = await requestSecretKey({ name: `all ${toUpdateIds.length} approved student(s)`, office_clearances: { [office]: 'Cleared' } }, 'Pending');
+    if (!enteredKey) return;
+    if (!await showConfirm(`Remove clearance approval for ALL ${toUpdateIds.length} approved student(s) in the current view at ${office}? This is a major action.`, 'Confirm Revoke All', true)) return;
 
     const { data, error } = await supabase.rpc('verify_and_bulk_sign_clearance', {
       p_signatory_email: currentUser?.email,
@@ -502,11 +485,27 @@ const SignatoryStudentsPage = () => {
 
     // If approving (going Pending → Cleared), check prerequisite dependencies & validator approval
     if (newStatus === 'Cleared' && isStudentLockedForOffice(student)) {
-      const prereqs = (officeDependencies?.[office] || []).join(', ');
+      const prereqs = getOfficeDependencyList(office, student.yearLevel || student.year_level).join(', ');
       return showToast(`${student.name} cannot be cleared until prerequisite office(s) are cleared first: ${prereqs}.`, 'error');
     }
     if (newStatus === 'Cleared' && officeHasValidator && !isValidatorApproved(student)) {
       return showToast(`${student.name} must be approved by the Validator before you can clear them.`, 'error');
+    }
+
+    // If revoking (Cleared → Pending), warn if downstream offices that depend on this office are already cleared
+    if (newStatus === 'Pending') {
+      const deptCode = resolveStudentDeptCode(student, departments);
+      const downstreamCleared = getDownstreamDependencies(office, officeDependencies).filter(
+        depOffice => isOfficeClearedForStudent(student.office_clearances, depOffice, deptCode)
+      );
+      if (downstreamCleared.length > 0) {
+        const proceed = await showConfirm(
+          `${student.name} is already cleared by downstream office(s) that depend on ${office}: ${downstreamCleared.join(', ')}. Revoking your clearance will leave those downstream offices cleared while ${office} is Pending. Continue?`,
+          'Downstream Offices Already Cleared',
+          true
+        );
+        if (!proceed) return;
+      }
     }
 
     const enteredKey = await requestSecretKey(student, newStatus);
@@ -558,34 +557,31 @@ const SignatoryStudentsPage = () => {
     const validatorOfficeKey = matchingValidator.office;
     const studentName = student.name || `${student.firstname || ''} ${student.lastname || ''}`.trim();
 
-    // Require the signatory's own secret key to confirm identity
-    const enteredKey = await requestSecretKey(student);
+    // Require the signatory's own secret key to confirm identity (verified server-side via RPC)
+    const enteredKey = await requestSecretKey(student, 'Override');
     if (!enteredKey) return;
 
-    // Look up the signatory's hashed secret key from context (signatories array)
-    const sigRecord = signatories.find(s => s.id === currentUser?.id);
-    if (!sigRecord || !sigRecord.secret_key) {
-      return showToast('Could not verify your credentials. Contact an administrator.', 'error');
+    const { data, error } = await supabase.rpc('verify_and_override_validation', {
+      p_signatory_email: currentUser?.email,
+      p_entered_key: enteredKey,
+      p_student_ids: [student.id],
+      p_validator_office: validatorOfficeKey,
+      p_action: 'Override',
+      p_effective_office_key: null,
+    });
+
+    if (error) {
+      return showToast(`Override failed: ${error.message}`, 'error');
     }
-    if (!bcrypt.compareSync(enteredKey, sigRecord.secret_key)) {
-      return showToast('Incorrect secret key. The override was NOT applied.', 'error');
+    if (!data?.success) {
+      return showToast(data?.message || 'Incorrect secret key. The override was NOT applied.', 'error');
     }
 
-    // Write the override directly to the student's requirement_approvals
     const updatedApprovals = {
       ...(student.requirement_approvals || {}),
       [validatorOfficeKey]: 'Approved',
       [validatorOfficeKey + '_overridden']: true,
     };
-
-    const { error } = await supabase
-      .from('students')
-      .update({ requirement_approvals: updatedApprovals })
-      .eq('id', student.id);
-
-    if (error) {
-      return showToast(`Override failed: ${error.message}`, 'error');
-    }
 
     // Update local state immediately so UI reflects the change
     setStudents(prev => prev.map(s =>
@@ -629,56 +625,51 @@ const SignatoryStudentsPage = () => {
     const validatorOfficeKey = matchingValidator.office;
 
     // Filter selected students to only find those that need validation override:
-    // - has a validator
     // - validator has NOT approved yet
     // - student has NOT been cleared yet
+    // - student is NOT locked by prerequisite dependencies
     const targetStudents = filtered.filter(s => 
       selectedStudents.includes(s.id) &&
       !isValidatorApproved(s) &&
-      getCurrentClearanceStatus(s) !== 'Cleared'
+      getCurrentClearanceStatus(s) !== 'Cleared' &&
+      !isStudentLockedForOffice(s)
     );
 
     if (targetStudents.length === 0) {
-      return showToast('No selected students require validator override.', 'error');
+      return showToast('No eligible unlocked selected students require validator override.', 'error');
     }
 
-    // Require the signatory's own secret key to confirm identity
-    const enteredKey = await requestSecretKey({ name: `${targetStudents.length} selected student(s)`, office_clearances: {} });
+    // Require the signatory's own secret key to confirm identity (verified server-side via RPC)
+    const enteredKey = await requestSecretKey({ name: `${targetStudents.length} selected student(s)`, office_clearances: {} }, 'Override');
     if (!enteredKey) return;
 
-    // Look up the signatory's hashed secret key from context (signatories array)
-    const sigRecord = signatories.find(s => s.id === currentUser?.id);
-    if (!sigRecord || !sigRecord.secret_key) {
-      return showToast('Could not verify your credentials. Contact an administrator.', 'error');
-    }
-    if (!bcrypt.compareSync(enteredKey, sigRecord.secret_key)) {
-      return showToast('Incorrect secret key. The override was NOT applied.', 'error');
-    }
-
-    // Run updates concurrently for all target students
     try {
       const overrideTimestamp = new Date().toISOString();
-      const updates = targetStudents.map(async (student) => {
-        const studentName = student.name || `${student.firstname || ''} ${student.lastname || ''}`.trim();
-        const updatedApprovals = {
+      const targetIds = targetStudents.map(s => s.id);
+
+      const { data, error } = await supabase.rpc('verify_and_override_validation', {
+        p_signatory_email: currentUser?.email,
+        p_entered_key: enteredKey,
+        p_student_ids: targetIds,
+        p_validator_office: validatorOfficeKey,
+        p_action: 'Override',
+        p_effective_office_key: null,
+      });
+
+      if (error) throw new Error(error.message);
+      if (!data?.success) {
+        return showToast(data?.message || 'Incorrect secret key. The override was NOT applied.', 'error');
+      }
+
+      const results = targetStudents.map(student => ({
+        id: student.id,
+        name: student.name || `${student.firstname || ''} ${student.lastname || ''}`.trim(),
+        approvals: {
           ...(student.requirement_approvals || {}),
           [validatorOfficeKey]: 'Approved',
           [validatorOfficeKey + '_overridden']: true,
-        };
-
-        const { error } = await supabase
-          .from('students')
-          .update({ requirement_approvals: updatedApprovals })
-          .eq('id', student.id);
-
-        if (error) {
-          throw new Error(`Failed to override student ${studentName}: ${error.message}`);
-        }
-
-        return { id: student.id, approvals: updatedApprovals, name: studentName };
-      });
-
-      const results = await Promise.all(updates);
+        },
+      }));
 
       // Update local state immediately so UI reflects the changes
       setStudents(prev => prev.map(s => {
@@ -744,20 +735,27 @@ const SignatoryStudentsPage = () => {
     );
     if (!confirmed) return;
 
-    // Require the signatory's own secret key to confirm identity
-    const enteredKey = await requestSecretKey(student);
+    // Require the signatory's own secret key to confirm identity (verified server-side via RPC)
+    const enteredKey = await requestSecretKey(student, 'RevokeOverride');
     if (!enteredKey) return;
 
-    // Look up the signatory's hashed secret key from context
-    const sigRecord = signatories.find(s => s.id === currentUser?.id);
-    if (!sigRecord || !sigRecord.secret_key) {
-      return showToast('Could not verify your credentials. Contact an administrator.', 'error');
+    const { data, error } = await supabase.rpc('verify_and_override_validation', {
+      p_signatory_email: currentUser?.email,
+      p_entered_key: enteredKey,
+      p_student_ids: [student.id],
+      p_validator_office: validatorOfficeKey,
+      p_action: 'Revoke',
+      p_effective_office_key: isSigned ? effectiveOfficeKey : null,
+    });
+
+    if (error) {
+      return showToast(`Failed to revoke override: ${error.message}`, 'error');
     }
-    if (!bcrypt.compareSync(enteredKey, sigRecord.secret_key)) {
-      return showToast('Incorrect secret key. The override was NOT revoked.', 'error');
+    if (!data?.success) {
+      return showToast(data?.message || 'Incorrect secret key. The override was NOT revoked.', 'error');
     }
 
-    // Prepare updates
+    // Prepare local state patch
     const updatedApprovals = {
       ...(student.requirement_approvals || {}),
       [validatorOfficeKey]: 'Pending',
@@ -771,15 +769,6 @@ const SignatoryStudentsPage = () => {
         ...(student.office_clearances || {}),
         [effectiveOfficeKey]: 'Pending',
       };
-    }
-
-    const { error } = await supabase
-      .from('students')
-      .update(updates)
-      .eq('id', student.id);
-
-    if (error) {
-      return showToast(`Failed to revoke override: ${error.message}`, 'error');
     }
 
     // Update local state immediately
@@ -806,7 +795,7 @@ const SignatoryStudentsPage = () => {
     <div className="space-y-8 animate-fade-in">
       <div className="flex flex-col md:flex-row md:justify-between md:items-end gap-4 mb-6">
         <div>
-          <h2 className="text-3xl font-black text-slate-800 dark:text-white">Clearance Requests</h2>
+          <h2 className="font-academic text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Clearance Requests</h2>
           <p className="text-slate-500 dark:text-slate-400">Approve or reject student obligations strictly for {currentUser?.office}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
@@ -825,7 +814,7 @@ const SignatoryStudentsPage = () => {
                   <CheckCircleIcon className="w-4 h-4" /> Approve Validator-Ready ({validatorReadyCount})
                 </button>
               )}
-              <button onClick={handleApproveAll} className="bg-[#092B9C] text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-md flex items-center gap-2 text-sm">
+              <button onClick={handleApproveAll} className="bg-svci-navy text-white px-4 py-2 rounded-lg font-bold hover:bg-blue-800 transition shadow-md flex items-center gap-2 text-sm">
                 <CheckCircleIcon className="w-4 h-4" /> Approve All
               </button>
               <button onClick={handleRevokeAll} className="bg-rose-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-rose-700 transition shadow-md flex items-center gap-2 text-sm">
@@ -857,7 +846,7 @@ const SignatoryStudentsPage = () => {
         </div>
       )}
       <div className="flex flex-col gap-5">
-        <input type="text" placeholder="Search records by Student ID or Name..." value={search} onChange={(e) => setSearch(e.target.value)} className="p-3 border border-slate-300 dark:border-slate-600 rounded-xl text-sm w-full bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#092B9C] shadow-sm transition" />
+        <input type="text" placeholder="Search records by Student ID or Name..." value={search} onChange={(e) => setSearch(e.target.value)} className="p-3 border border-slate-300 dark:border-slate-600 rounded-xl text-sm w-full bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-svci-navy shadow-sm transition" />
         
         <div className="bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border dark:border-slate-700/50 space-y-3 mb-4">
           <div className="flex flex-wrap gap-x-6 gap-y-3 items-start">
@@ -866,7 +855,7 @@ const SignatoryStudentsPage = () => {
               <div className="flex gap-1.5">
                 {['Pending', 'Cleared'].map(f => (
                   <button key={f} onClick={() => toggleFilter(setActiveStatusFilters, activeStatusFilters, f)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-black uppercase tracking-wide transition-all border-2 ${activeStatusFilters.includes(f) ? (f === 'Cleared' ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-amber-500 text-white border-amber-600') : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`}>
+                    className={`px-2.5 py-1 rounded-md text-xs font-black uppercase tracking-wide transition-colors border-2 ${activeStatusFilters.includes(f) ? (f === 'Cleared' ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-amber-500 text-white border-amber-600') : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`}>
                     {f}
                   </button>
                 ))}
@@ -877,7 +866,7 @@ const SignatoryStudentsPage = () => {
               <div className="flex flex-wrap gap-1.5">
                 {yearLevels.map(y => (
                   <button key={y} onClick={() => toggleFilter(setActiveYearFilters, activeYearFilters, y)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-black transition-all border-2 ${activeYearFilters.includes(y) ? 'bg-[#092B9C] text-white border-blue-800' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`}>
+                    className={`px-2.5 py-1 rounded-md text-xs font-black transition-colors border-2 ${activeYearFilters.includes(y) ? 'bg-svci-navy text-white border-blue-800' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`}>
                     {y}
                   </button>
                 ))}
@@ -894,7 +883,7 @@ const SignatoryStudentsPage = () => {
                     ? courses.filter(c => assignedCourses.includes(c.code)) 
                     : courses).map(c => (
                   <button key={c.id} onClick={() => toggleFilter(setActiveCourseFilters, activeCourseFilters, c.code)}
-                    className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-all border-2 truncate ${activeCourseFilters.includes(c.code) ? 'bg-[#092B9C] text-white border-blue-800' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`} title={c.name}>
+                    className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-colors border-2 truncate ${activeCourseFilters.includes(c.code) ? 'bg-svci-navy text-white border-blue-800' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`} title={c.name}>
                     {c.code}
                   </button>
                 ))}
@@ -907,7 +896,7 @@ const SignatoryStudentsPage = () => {
                 <div className="grid grid-cols-3 gap-1">
                   {departments.map(d => (
                     <button key={d.id} onClick={() => toggleDeptFilter(d.code)}
-                      className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-all border-2 truncate ${activeDeptFilters.includes(d.code) ? 'bg-violet-600 text-white border-violet-700' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`} title={d.name}>
+                      className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-colors border-2 truncate ${activeDeptFilters.includes(d.code) ? 'bg-violet-600 text-white border-violet-700' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`} title={d.name}>
                       {d.code}
                     </button>
                   ))}
@@ -921,8 +910,8 @@ const SignatoryStudentsPage = () => {
 
        {selectedStudents.length > 0 && (
           <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-4 rounded-xl shadow-sm animate-fade-in mb-4 flex flex-col md:flex-row justify-between items-center gap-4">
-            <div className="flex bg-[#092B9C]/10 text-[#092B9C] dark:bg-blue-900/30 dark:text-blue-400 px-5 py-2.5 rounded-full font-black text-sm items-center gap-3">
-               <span className="flex h-3 w-3 relative"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#092B9C]/50 opacity-75"></span><span className="relative inline-flex rounded-full h-3 w-3 bg-[#092B9C]"></span></span>
+            <div className="flex bg-svci-navy/10 text-svci-navy dark:bg-blue-900/30 dark:text-blue-400 px-5 py-2.5 rounded-full font-black text-sm items-center gap-3">
+               <span className="flex h-3 w-3 relative"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-svci-navy/50 opacity-75"></span><span className="relative inline-flex rounded-full h-3 w-3 bg-svci-navy"></span></span>
                {selectedStudents.length} / 20 SELECTED
             </div>
             <div className="flex flex-wrap gap-3 w-full md:w-auto">
@@ -953,7 +942,7 @@ const SignatoryStudentsPage = () => {
                <thead className="bg-slate-100 dark:bg-slate-900/80 border-b dark:border-slate-700">
                  <tr>
                    <th className="p-4 w-12">
-                     <input type="checkbox" className="w-4 h-4 rounded border-slate-300 text-[#092B9C] focus:ring-[#092B9C] cursor-pointer" 
+                     <input type="checkbox" className="w-4 h-4 rounded border-slate-300 text-svci-navy focus:ring-svci-navy cursor-pointer" 
                        checked={selectedStudents.length > 0 && selectedStudents.length === Math.min(filtered.length, 20)} 
                        onChange={toggleSelectAll} 
                      />
@@ -972,7 +961,7 @@ const SignatoryStudentsPage = () => {
                 {paginatedStudents.map(s => (
                   <tr key={s.id} className={`border-b dark:border-slate-700 transition ${selectedStudents.includes(s.id) ? 'bg-blue-50/50 dark:bg-blue-900/20' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}`}>
                     <td className="p-4">
-                      <input type="checkbox" className="w-4 h-4 rounded border-slate-300 text-[#092B9C] focus:ring-[#092B9C] cursor-pointer" 
+                      <input type="checkbox" className="w-4 h-4 rounded border-slate-300 text-svci-navy focus:ring-svci-navy cursor-pointer" 
                         checked={selectedStudents.includes(s.id)} 
                         onChange={() => toggleSelection(s.id)} 
                       />
@@ -1033,7 +1022,7 @@ const SignatoryStudentsPage = () => {
                         if (lockedByDeps) {
                           return (
                             <span
-                              title={`Requires: ${(officeDependencies?.[currentUser?.office] || []).join(', ')}`}
+                              title={`Requires: ${getOfficeDependencyList(currentUser?.office, s.yearLevel || s.year_level).join(', ')}`}
                               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700"
                             >
                               <LockIcon className="w-3.5 h-3.5 shrink-0" />
@@ -1130,7 +1119,15 @@ const SignatoryStudentsPage = () => {
       isOpen={!!keyModalState}
       title="Secret Key Required"
       subtitle="Enter your secret key to continue"
-      targetLabel={keyModalState?.action === 'Pending' ? 'Remove Clearance For' : 'Approve Clearance For'}
+      targetLabel={
+        keyModalState?.action === 'Pending'
+          ? 'Remove Clearance For'
+          : keyModalState?.action === 'Override'
+          ? 'Override Validation For'
+          : keyModalState?.action === 'RevokeOverride'
+          ? 'Revoke Validation For'
+          : 'Approve Clearance For'
+      }
       targetTitle={keyModalState?.student?.name || `${keyModalState?.student?.firstname || ''} ${keyModalState?.student?.lastname || ''}`.trim()}
       targetInitials={`${keyModalState?.student?.firstname?.[0] || keyModalState?.student?.name?.[0] || '?'}${keyModalState?.student?.lastname?.[0] || ''}`}
       keyInput={keyInput}

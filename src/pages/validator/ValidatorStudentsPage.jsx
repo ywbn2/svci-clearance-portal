@@ -124,15 +124,26 @@ const ValidatorStudentsPage = () => {
   };
 
   const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return visibleStudents.filter(s => {
       const valStatus = getValidationStatus(s);
-      const matchSearch = (s.name?.toLowerCase() || '').includes(search.toLowerCase()) || (s.id?.toLowerCase() || '').includes(search.toLowerCase());
+      const matchSearch = !q || (s.name?.toLowerCase() || '').includes(q) || (s.id?.toLowerCase() || '').includes(q);
       const matchStatus = activeStatusFilters.length === 0 || activeStatusFilters.includes(valStatus);
-      const matchCourse = activeCourseFilters.length === 0 || activeCourseFilters.includes(s.course);
       const matchYear = activeYearFilters.length === 0 || activeYearFilters.includes(s.yearLevel);
       const resolvedDept = resolveStudentDeptCode(s, departments);
-      const matchDept = activeDeptFilters.length === 0 || activeDeptFilters.includes(resolvedDept);
-      return matchSearch && matchStatus && matchCourse && matchYear && matchDept;
+      let matchAcademic = true;
+      if (activeCourseFilters.length > 0 && activeDeptFilters.length > 0) {
+        const deptWithoutCourses = activeDeptFilters.some(dCode => {
+          const dObj = departments.find(d => d.code === dCode);
+          return dCode === resolvedDept && (!dObj?.assignedCourses || dObj.assignedCourses.length === 0);
+        });
+        matchAcademic = activeCourseFilters.includes(s.course) || deptWithoutCourses;
+      } else if (activeCourseFilters.length > 0) {
+        matchAcademic = activeCourseFilters.includes(s.course);
+      } else if (activeDeptFilters.length > 0) {
+        matchAcademic = activeDeptFilters.includes(resolvedDept);
+      }
+      return matchSearch && matchStatus && matchYear && matchAcademic;
     }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || ''));
   }, [visibleStudents, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, office, departments]);
 
@@ -430,7 +441,7 @@ const ValidatorStudentsPage = () => {
             <div className="flex flex-col gap-1.5">
               <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Year Level</span>
               <div className="flex flex-wrap gap-1.5">
-                {yearLevels.map(y => (
+                {(office === 'ROTC/CWTS' ? yearLevels.filter(y => isFirstYearStudent(y)) : yearLevels).map(y => (
                   <button key={y} onClick={() => toggleFilter(setActiveYearFilters, activeYearFilters, y)}
                     className={`px-2.5 py-1 rounded-md text-xs font-black transition-colors border-2 ${activeYearFilters.includes(y) ? 'bg-svci-navy text-white border-blue-800' : 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:border-slate-300'}`}>
                     {y}

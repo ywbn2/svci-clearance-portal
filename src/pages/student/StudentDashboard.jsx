@@ -33,7 +33,7 @@ const StudentDashboardPage = () => {
     setIsDownloading(true);
     showToast('Generating your clearance PDF...');
     try {
-      await generateClearancePDF(student, studentDeptName, studentYearLevel, clearances);
+      await generateClearancePDF(student, studentDeptName, studentYearLevel, clearances, effectiveOffices, studentShortCode);
       showToast('Clearance PDF downloaded successfully!');
     } catch (err) {
       console.error(err);

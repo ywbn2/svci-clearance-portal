@@ -247,16 +247,29 @@ const StudentsPage = () => {
     return allCleared ? 'Cleared' : 'Pending';
   };
 
-  const filteredStudents = useMemo(() => students.filter(s => {
-    const matchSearch = (s.name?.toLowerCase() || '').includes(search.toLowerCase()) || (s.id?.toLowerCase() || '').includes(search.toLowerCase());
-    const derivedStatus = getDerivedClearanceStatus(s);
-    const matchStatus = activeStatusFilters.length === 0 || activeStatusFilters.includes(derivedStatus);
-    const matchCourse = activeCourseFilters.length === 0 || activeCourseFilters.includes(s.course);
-    const matchYear = activeYearFilters.length === 0 || activeYearFilters.includes(s.yearLevel);
-    const resolvedDept = resolveStudentDeptCode(s, departments);
-    const matchDept = activeDeptFilters.length === 0 || activeDeptFilters.includes(resolvedDept);
-    return matchSearch && matchStatus && matchCourse && matchYear && matchDept;
-  }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || '')), [students, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, departments, offices, signatories]);
+  const filteredStudents = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return students.filter(s => {
+      const matchSearch = !q || (s.name?.toLowerCase() || '').includes(q) || (s.id?.toLowerCase() || '').includes(q);
+      const derivedStatus = getDerivedClearanceStatus(s);
+      const matchStatus = activeStatusFilters.length === 0 || activeStatusFilters.includes(derivedStatus);
+      const matchYear = activeYearFilters.length === 0 || activeYearFilters.includes(s.yearLevel);
+      const resolvedDept = resolveStudentDeptCode(s, departments);
+      let matchAcademic = true;
+      if (activeCourseFilters.length > 0 && activeDeptFilters.length > 0) {
+        const deptWithoutCourses = activeDeptFilters.some(dCode => {
+          const dObj = departments.find(d => d.code === dCode);
+          return dCode === resolvedDept && (!dObj?.assignedCourses || dObj.assignedCourses.length === 0);
+        });
+        matchAcademic = activeCourseFilters.includes(s.course) || deptWithoutCourses;
+      } else if (activeCourseFilters.length > 0) {
+        matchAcademic = activeCourseFilters.includes(s.course);
+      } else if (activeDeptFilters.length > 0) {
+        matchAcademic = activeDeptFilters.includes(resolvedDept);
+      }
+      return matchSearch && matchStatus && matchYear && matchAcademic;
+    }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || ''));
+  }, [students, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, departments, offices, signatories]);
 
   const pagination = useMemo(
     () => paginateList(filteredStudents, currentPage, itemsPerPage),

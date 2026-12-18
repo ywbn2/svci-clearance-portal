@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import logoImg from '../assets/logo.png';
+import { getScopedOfficeName, isOfficeClearedForStudent } from './helpers';
 
 const loadImageAsBase64 = (url) => {
   return new Promise((resolve) => {
@@ -25,7 +26,24 @@ const loadImageAsBase64 = (url) => {
   });
 };
 
-export const generateClearancePDF = async (student, studentDeptName, studentYearLevel, clearances) => {
+const fitText = (doc, text, maxWidth) => {
+  const str = String(text || '—');
+  if (doc.getTextWidth(str) <= maxWidth) return str;
+  let trimmed = str;
+  while (trimmed.length > 3 && doc.getTextWidth(`${trimmed}…`) > maxWidth) {
+    trimmed = trimmed.slice(0, -1);
+  }
+  return `${trimmed}…`;
+};
+
+export const generateClearancePDF = async (
+  student,
+  studentDeptName,
+  studentYearLevel,
+  clearances = {},
+  effectiveOffices = [],
+  studentDeptCode = ''
+) => {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -33,252 +51,267 @@ export const generateClearancePDF = async (student, studentDeptName, studentYear
   });
 
   const studentName = student?.name || (student?.firstname ? `${student.firstname} ${student.lastname}` : '—');
+  const studentId = student?.id || '—';
+  const studentCourse = student?.course || '—';
+  const resolvedDeptCode = studentDeptCode || (studentDeptName !== '—' ? studentDeptName : '');
   const logoBase64 = await loadImageAsBase64(logoImg);
 
-  const isCleared = (officeName) => {
+  const todayFormatted = new Date().toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric'
+  });
+
+  // Build dynamic list of offices: prefer live effectiveOffices passed from StudentDashboard;
+  // fallback to clearance keys if called without effectiveOffices.
+  const officesList = Array.isArray(effectiveOffices) && effectiveOffices.length > 0
+    ? effectiveOffices
+    : Object.keys(clearances || {});
+
+  const checkOfficeCleared = (officeName) => {
     if (!clearances) return false;
-    if (clearances[officeName] === 'Cleared') return true;
+    if (isOfficeClearedForStudent(clearances, officeName, resolvedDeptCode)) return true;
     if (Object.keys(clearances).some(k => k.endsWith(` ${officeName}`) && clearances[k] === 'Cleared')) {
       return true;
-    }
-    if (officeName === 'Dept. Treasurer') {
-      return Object.keys(clearances).some(k => (k.endsWith(' Treasurer') || k.endsWith(' Dept. Treasurer')) && clearances[k] === 'Cleared');
-    }
-    if (officeName === 'Dept. Governor') {
-      return Object.keys(clearances).some(k => (k.endsWith(' Governor') || k.endsWith(' Dept. Governor')) && clearances[k] === 'Cleared');
-    }
-    if (officeName === 'Dept. Adviser') {
-      return Object.keys(clearances).some(k => (k.endsWith(' Adviser') || k.endsWith(' Dept. Adviser')) && clearances[k] === 'Cleared');
-    }
-    if (officeName === "Dean's Office") {
-      return Object.keys(clearances).some(k => (k.endsWith(' Dean') || k.endsWith(" Dean's Office") || k.endsWith(' Department Dean') || k.endsWith(' Dept. Dean')) && clearances[k] === 'Cleared');
-    }
-    if (officeName === 'Sao' || officeName === 'SAO') {
-      return clearances['SAO'] === 'Cleared' || clearances['Sao'] === 'Cleared';
     }
     return false;
   };
 
-  const drawOfficeCell = (label, keyName, x, y) => {
-    const status = isCleared(keyName);
-    
-    // Label
-    doc.setFont("times", "bold");
-    doc.setFontSize(8);
-    doc.setTextColor(0, 0, 0);
-    doc.text(`${label}:`, x, y);
-    
-    const labelWidth = doc.getTextWidth(`${label}:`);
-    const lineStartX = x + labelWidth + 1;
-    // Spans longer for Accounting Office to prevent overlap as Col 3 is blank
-    const lineEndX = label.includes("Accounting Office") ? x + 72 : x + 53;
-    
-    // Underline
-    doc.setDrawColor(0, 0, 0);
-    doc.setLineWidth(0.25);
-    doc.line(lineStartX, y + 0.5, lineEndX, y + 0.5);
-    
-    if (status) {
-      // Clean signature-like text above line
-      doc.setFont("times", "italic");
-      doc.setFontSize(8.5);
-      doc.setTextColor(9, 43, 156); // Clean blue ink signature
-      const sigText = "Cleared";
-      const sigWidth = doc.getTextWidth(sigText);
-      const sigX = lineStartX + (lineEndX - lineStartX - sigWidth) / 2;
-      doc.text(sigText, sigX, y - 0.5);
+  const clearedCount = officesList.filter(o => checkOfficeCleared(o)).length;
+  const totalCount = officesList.length;
+  const isFullyCleared = totalCount > 0 && clearedCount === totalCount;
 
-      // Status badge under line
+  // Classic pure monochrome print palette (ONLY the school logo has color)
+  const BLACK = [0, 0, 0];
+  const DARK = [25, 25, 25];
+  const GRAY = [110, 110, 110];
+
+  const drawOfficeCell = (label, isCleared, x, y, colWidth) => {
+    doc.setFont("times", "bold");
+    doc.setFontSize(8.2);
+    doc.setTextColor(...BLACK);
+
+    // Reserve at least 20mm for the signature line
+    const maxLabelWidth = colWidth - 21;
+    const cleanLabel = `${fitText(doc, label, maxLabelWidth)}:`;
+    doc.text(cleanLabel, x, y);
+
+    const labelWidth = doc.getTextWidth(cleanLabel);
+    const lineStartX = x + labelWidth + 1.5;
+    const lineEndX = x + colWidth;
+
+    // Crisp black signature line
+    doc.setDrawColor(...BLACK);
+    doc.setLineWidth(0.25);
+    doc.line(lineStartX, y + 0.6, lineEndX, y + 0.6);
+
+    // If cleared: bold black CLEARED centered cleanly above the line (nothing below the line)
+    if (isCleared) {
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(6.5);
-      doc.setTextColor(16, 124, 65); // Emerald Green
-      const statusText = "CLEARED";
-      const textWidth = doc.getTextWidth(statusText);
-      const textX = lineStartX + (lineEndX - lineStartX - textWidth) / 2;
-      doc.text(statusText, textX, y + 3.0);
-    } else {
-      // Leave signature line completely blank for physical signing
-      
-      // Status badge under line (subtle and clean)
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(6.5);
-      doc.setTextColor(120, 120, 120); // Medium gray
-      const statusText = "NOT CLEARED";
-      const textWidth = doc.getTextWidth(statusText);
-      const textX = lineStartX + (lineEndX - lineStartX - textWidth) / 2;
-      doc.text(statusText, textX, y + 3.0);
+      doc.setFontSize(8);
+      doc.setTextColor(...BLACK);
+      const centerX = lineStartX + (lineEndX - lineStartX) / 2;
+      doc.text("CLEARED", centerX, y - 0.4, { align: 'center' });
     }
+    // If not cleared: leave signature line completely blank for physical pen signing
   };
 
-  const drawCopy = (yOffset) => {
-    // 1. Logo
+  const drawCopy = (yOffset, copyLabel) => {
+    const left = 14;
+    const width = 182;
+    const right = left + width;
+
+    // 1. Color School Crest Logo
     if (logoBase64) {
-      doc.addImage(logoBase64, 'PNG', 15, yOffset, 15, 15);
+      doc.addImage(logoBase64, 'PNG', left, yOffset, 15.5, 15.5);
     } else {
-      // Draw placeholder circle logo
-      doc.setDrawColor(0, 0, 0);
-      doc.circle(22.5, yOffset + 7.5, 7.5, 'S');
+      doc.setDrawColor(...BLACK);
+      doc.setLineWidth(0.35);
+      doc.circle(left + 7.75, yOffset + 7.75, 7.75, 'S');
     }
 
-    // 2. Header Texts
+    // 2. Institution Header Texts (Crisp Black)
     doc.setFont("times", "bold");
-    doc.setFontSize(15);
-    doc.setTextColor(0, 0, 0);
-    doc.text("ST. VINCENT COLLEGE INCORPORATED", 34, yOffset + 4.5);
-    
+    doc.setFontSize(14.5);
+    doc.setTextColor(...BLACK);
+    doc.text("SAINT VINCENT'S COLLEGE INCORPORATED", left + 18.5, yOffset + 4.8);
+
     doc.setFont("times", "italic");
-    doc.setFontSize(9);
-    doc.text("Office of the Students Affair", 34, yOffset + 9);
-    
+    doc.setFontSize(9.5);
+    doc.setTextColor(...DARK);
+    doc.text("Office of Student Affairs", left + 18.5, yOffset + 9.4);
+
     doc.setFont("times", "normal");
-    doc.setFontSize(8);
-    doc.text("Padre Ramon Street, Estaka, Dipolog City", 34, yOffset + 13);
+    doc.setFontSize(8.2);
+    doc.setTextColor(...DARK);
+    doc.text("Padre Ramon Street, Estaka, Dipolog City", left + 18.5, yOffset + 13.5);
 
     // 3. Semester Selector (Top Right)
+    const semX = right - 32;
     doc.setFont("times", "bold");
-    doc.setFontSize(9);
-    doc.text("Please Check:", 165, yOffset + 4);
-    
+    doc.setFontSize(8.8);
+    doc.setTextColor(...BLACK);
+    doc.text("Please Check:", semX, yOffset + 4);
+
     doc.setFont("times", "normal");
     doc.setFontSize(8.5);
-    doc.rect(165, yOffset + 6, 2.5, 2.5); // Checkbox 1
-    doc.text("1st Semester", 169.5, yOffset + 8.2);
-    
-    doc.rect(165, yOffset + 10.5, 2.5, 2.5); // Checkbox 2
-    doc.text("2nd Semester", 169.5, yOffset + 12.7);
+    doc.setDrawColor(...BLACK);
+    doc.setLineWidth(0.28);
+    doc.rect(semX, yOffset + 6.2, 2.6, 2.6);
+    doc.text("1st Semester", semX + 4.2, yOffset + 8.4);
 
-    // 4. Header divider
-    doc.setDrawColor(0, 0, 0);
-    doc.setLineWidth(0.4);
-    doc.line(15, yOffset + 18, 195, yOffset + 18);
+    doc.rect(semX, yOffset + 10.6, 2.6, 2.6);
+    doc.text("2nd Semester", semX + 4.2, yOffset + 12.8);
 
-    // 5. Date field
+    // 4. Crisp double-rule header divider
+    doc.setDrawColor(...BLACK);
+    doc.setLineWidth(0.5);
+    doc.line(left, yOffset + 17.8, right, yOffset + 17.8);
+    doc.setLineWidth(0.15);
+    doc.line(left, yOffset + 18.7, right, yOffset + 18.7);
+
+    // 5. Date & Copy Label row
     doc.setFont("times", "bold");
-    doc.setFontSize(9.5);
-    doc.text("Date:", 15, yOffset + 24);
+    doc.setFontSize(9.2);
+    doc.setTextColor(...BLACK);
+    doc.text("Date:", left, yOffset + 24.5);
+    doc.setFont("times", "normal");
+    doc.setFontSize(9.2);
+    doc.text(todayFormatted, left + 11.5, yOffset + 24.2);
     doc.setLineWidth(0.25);
-    doc.line(25, yOffset + 24.5, 75, yOffset + 24.5);
+    doc.line(left + 10, yOffset + 25.1, left + 56, yOffset + 25.1);
 
-    // 6. Student Info fields
-    // Name
     doc.setFont("times", "bold");
-    doc.setFontSize(9.5);
-    doc.text("Student Name:", 15, yOffset + 31);
-    doc.line(39, yOffset + 31.5, 115, yOffset + 31.5);
+    doc.setFontSize(8);
+    doc.setTextColor(...DARK);
+    doc.text(copyLabel, right, yOffset + 24.5, { align: 'right' });
+
+    // 6. Student Info Row (properly spaced — zero overlap)
+    const infoY = yOffset + 31.5;
+
+    // Student Name
     doc.setFont("times", "bold");
-    doc.setFontSize(11);
-    doc.text(studentName, 41, yOffset + 30.5);
+    doc.setFontSize(9.2);
+    doc.setTextColor(...BLACK);
+    doc.text("Student Name:", left, infoY);
+    doc.setLineWidth(0.25);
+    doc.line(left + 23.5, infoY + 0.7, left + 96, infoY + 0.7);
+    doc.setFont("times", "bold");
+    doc.setFontSize(10.2);
+    doc.text(fitText(doc, studentName, 70), left + 25, infoY - 0.1);
 
     // Department
     doc.setFont("times", "bold");
-    doc.setFontSize(9.5);
-    doc.text("Department:", 117, yOffset + 31);
-    doc.line(136, yOffset + 31.5, 163, yOffset + 31.5);
+    doc.setFontSize(9.2);
+    doc.text("Department:", left + 99, infoY);
+    doc.line(left + 118.5, infoY + 0.7, left + 143, infoY + 0.7);
     doc.setFont("times", "bold");
-    doc.setFontSize(11);
-    doc.text(studentDeptName, 138, yOffset + 30.5);
+    doc.setFontSize(10);
+    doc.text(fitText(doc, studentDeptName || '—', 23), left + 120, infoY - 0.1);
 
     // Year Level
     doc.setFont("times", "bold");
-    doc.setFontSize(9.5);
-    doc.text("Year Level:", 165, yOffset + 31);
-    doc.line(181, yOffset + 31.5, 195, yOffset + 31.5);
+    doc.setFontSize(9.2);
+    doc.text("Year Level:", left + 146, infoY);
+    doc.line(left + 164, infoY + 0.7, right, infoY + 0.7);
     doc.setFont("times", "bold");
-    doc.setFontSize(11);
-    doc.text(studentYearLevel, 182, yOffset + 30.5);
+    doc.setFontSize(9.8);
+    doc.text(fitText(doc, studentYearLevel || '—', 17), left + 165.2, infoY - 0.1);
 
-    // 7. Certification Text
-    let currentX = 15;
+    // 7. Certification Statement
+    const certY = yOffset + 38.5;
+    let curX = left;
     doc.setFont("times", "bold");
-    doc.setFontSize(9.5);
-    doc.text("THIS IS TO CERTIFY", currentX, yOffset + 38);
-    currentX += doc.getTextWidth("THIS IS TO CERTIFY ");
-    
+    doc.setFontSize(9.2);
+    doc.setTextColor(...BLACK);
+    doc.text("THIS IS TO CERTIFY", curX, certY);
+    curX += doc.getTextWidth("THIS IS TO CERTIFY ");
+
     doc.setFont("times", "normal");
-    doc.text("that the name of the student indicated here has ", currentX, yOffset + 38);
-    currentX += doc.getTextWidth("that the name of the student indicated here has ");
-    
+    doc.text("that the name of the student indicated here has ", curX, certY);
+    curX += doc.getTextWidth("that the name of the student indicated here has ");
+
     doc.setFont("times", "bold");
-    doc.text("NO FINANCIAL", currentX, yOffset + 38);
-    currentX += doc.getTextWidth("NO FINANCIAL ");
-    
+    doc.text("NO FINANCIAL", curX, certY);
+    curX += doc.getTextWidth("NO FINANCIAL ");
+
     doc.setFont("times", "normal");
-    doc.text("or ", currentX, yOffset + 38);
-    currentX += doc.getTextWidth("or ");
-    
+    doc.text("or ", curX, certY);
+    curX += doc.getTextWidth("or ");
+
     doc.setFont("times", "bold");
-    doc.text("PROPER", currentX, yOffset + 38);
-    
-    // Line 2
-    doc.text("ACCOUNTABILITY", 15, yOffset + 43);
+    doc.text("PROPERTY", curX, certY);
+
+    doc.text("ACCOUNTABILITY", left, certY + 4.8);
     const accWidth = doc.getTextWidth("ACCOUNTABILITY ");
-    
     doc.setFont("times", "normal");
-    doc.text("in his/her Department and the School.", 15 + accWidth, yOffset + 43);
+    doc.text("in his/her Department and the School.", left + accWidth, certY + 4.8);
 
-    // 8. Secure approval text
+    // 8. Please secure Approval
     doc.setFont("times", "italic");
-    doc.setFontSize(9);
-    doc.text("Please secure Approval", 15, yOffset + 48);
+    doc.setFontSize(8.8);
+    doc.setTextColor(...DARK);
+    doc.text("Please secure Approval", left, certY + 10);
 
-    // 9. Offices Grid
-    // Col 1 (X = 15)
-    drawOfficeCell("Dept. Treasurer", "Dept. Treasurer", 15, yOffset + 54);
-    drawOfficeCell("SSG Treasurer", "SSG Treasurer", 15, yOffset + 64.5);
-    drawOfficeCell("Campus Ministry", "Campus Ministry", 15, yOffset + 75);
-    drawOfficeCell("Supply Office", "Supply Office", 15, yOffset + 85.5);
-    drawOfficeCell("Alumni Office", "Alumni Office", 15, yOffset + 96);
-    const isFirstYear = (studentYearLevel || '').trim().toLowerCase().includes('1st') || (studentYearLevel || '').trim() === '1';
-    if (isFirstYear) {
-      drawOfficeCell("ROTC/CWTS", "ROTC/CWTS", 15, yOffset + 106.5);
+    // 9. Dynamic 3-Column Inline Offices Grid
+    const gridTop = certY + 16.5;
+    const gridBottom = yOffset + 126;
+    const availableH = gridBottom - gridTop;
+
+    const cols = 3;
+    const rows = Math.max(1, Math.ceil(officesList.length / cols));
+    const colGap = 5.5;
+    const colWidth = (width - colGap * (cols - 1)) / cols;
+    const rowStep = Math.min(10.5, Math.max(7.2, availableH / rows));
+
+    officesList.forEach((office, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const cellX = left + col * (colWidth + colGap);
+      const cellY = gridTop + row * rowStep;
+      const cleared = checkOfficeCleared(office);
+      const displayLabel = getScopedOfficeName(office, resolvedDeptCode);
+      drawOfficeCell(displayLabel, cleared, cellX, cellY, colWidth);
+    });
+
+    if (officesList.length === 0) {
+      doc.setFont("times", "italic");
+      doc.setFontSize(9);
+      doc.setTextColor(...GRAY);
+      doc.text("No clearance offices assigned.", left + width / 2, gridTop + 20, { align: 'center' });
     }
-    drawOfficeCell("School Registrar", "School Registrar", 15, yOffset + 117);
 
-    // Col 2 (X = 75)
-    drawOfficeCell("Dept. Governor", "Dept. Governor", 75, yOffset + 54);
-    drawOfficeCell("SSG President", "SSG President", 75, yOffset + 64.5);
-    drawOfficeCell("School Library", "School Library", 75, yOffset + 75);
-    drawOfficeCell("School Clinic", "School Clinic", 75, yOffset + 85.5);
-    drawOfficeCell("Sao", "SAO", 75, yOffset + 96);
-    drawOfficeCell("Canteen/Cafeteria", "Canteen/Cafeteria", 75, yOffset + 106.5);
-    drawOfficeCell("Accounting Office (last to sign)", "Accounting Office", 75, yOffset + 117);
-
-    // Col 3 (X = 135)
-    drawOfficeCell("Dept. Adviser", "Dept. Adviser", 135, yOffset + 54);
-    drawOfficeCell("SSG Adviser", "SSG Adviser", 135, yOffset + 64.5);
-    drawOfficeCell("Guidance Office", "Guidance Office", 135, yOffset + 75);
-    drawOfficeCell("School Publication", "School Publication", 135, yOffset + 85.5);
-    drawOfficeCell("Research Office", "Research Office", 135, yOffset + 96);
-    drawOfficeCell("Dean's Office", "Dean's Office", 135, yOffset + 106.5);
-    
-    // Bottom border to box the copy cleanly
-    doc.setDrawColor(200, 200, 200);
-    doc.setLineWidth(0.15);
-    doc.line(15, yOffset + 124, 195, yOffset + 124);
+    // Subtle bottom rule
+    doc.setDrawColor(195, 195, 195);
+    doc.setLineWidth(0.2);
+    doc.line(left, yOffset + 129, right, yOffset + 129);
   };
 
-  // Draw Copy 1 (Top)
-  drawCopy(10);
+  // Top Copy: Student Copy
+  drawCopy(9, "STUDENT COPY");
 
-  // Draw Page Divider
-  doc.setDrawColor(150, 150, 150);
-  doc.setLineWidth(0.35);
-  for (let x = 15; x < 195; x += 3) {
-    doc.line(x, 145, x + 1.5, 145);
+  // Dashed Cut Line Divider
+  const dividerY = 146;
+  doc.setDrawColor(140, 140, 140);
+  doc.setLineWidth(0.3);
+  for (let x = 14; x < 196; x += 3.5) {
+    doc.line(x, dividerY, Math.min(x + 2, 196), dividerY);
   }
+  doc.setFillColor(255, 255, 255);
+  doc.rect(71, dividerY - 2.3, 68, 4.6, 'F');
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
-  doc.setTextColor(120, 120, 120);
-  doc.text("--- Cut Here - Student Copy & School Copy ---", 105, 144.2, { align: "center" });
+  doc.setFontSize(7);
+  doc.setTextColor(...GRAY);
+  doc.text("Cut Here — Student Copy & School Copy", 105, dividerY + 0.8, { align: "center" });
 
-  // Draw Copy 2 (Bottom)
-  drawCopy(152);
+  // Bottom Copy: School Copy
+  drawCopy(153, "SCHOOL COPY");
 
-  // Bottom watermark
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(7.5);
-  doc.setTextColor(150, 150, 150);
-  doc.text("Generated by SVCI Clearance Portal. Official digital copy.", 105, 285, { align: "center" });
+  // Bottom subtle footer
+  doc.setFont("times", "italic");
+  doc.setFontSize(7);
+  doc.setTextColor(...GRAY);
+  doc.text(`SVCI Online Clearance Portal  |  Ref: ${studentId}  |  Generated ${todayFormatted}`, 105, 290, { align: "center" });
 
   // Save the PDF
   const cleanName = studentName.replace(/\s+/g, '_');

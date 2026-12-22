@@ -1,4 +1,4 @@
-import React, { useContext } from 'react';
+import React, { useContext, useEffect, useId, useRef } from 'react';
 import ReactDOM from 'react-dom';
 import { AppContext } from '../context/AppContext';
 import { AlertTriangleIcon, KeyIcon, EyeIcon, EyeOffIcon } from '../icons';
@@ -117,6 +117,78 @@ export const ModalFooter = ({
   );
 };
 
+const NativeDialog = ({ isOpen, onClose, stopBackdropClose = false, size = 'md', ariaLabelledBy, children }) => {
+  const { darkMode } = useContext(AppContext);
+  const dialogRef = useRef(null);
+  const pressedOutsideRef = useRef(false);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (isOpen && !dialog.open) {
+      if (typeof dialog.showModal === 'function') {
+        dialog.showModal();
+      } else {
+        dialog.setAttribute('open', '');
+      }
+    } else if (!isOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [isOpen]);
+
+  const isOutside = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+
+  const handleCancel = (e) => {
+    e.preventDefault();
+    onClose?.();
+  };
+
+  const handleClose = () => {
+    const dialog = dialogRef.current;
+    if (dialog) dialog.returnValue = '';
+    if (isOpen) onClose?.();
+  };
+
+  const handlePointerDown = (e) => {
+    if (stopBackdropClose) return;
+    if (typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype) return;
+    const dialog = dialogRef.current;
+    if (dialog) pressedOutsideRef.current = isOutside(e, dialog);
+  };
+
+  const handlePointerUp = (e) => {
+    if (stopBackdropClose) return;
+    if (typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype) return;
+    const dialog = dialogRef.current;
+    if (dialog && pressedOutsideRef.current && isOutside(e, dialog)) {
+      onClose?.();
+    }
+    pressedOutsideRef.current = false;
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={ariaLabelledBy}
+      closedby={stopBackdropClose ? 'closerequest' : 'any'}
+      onCancel={handleCancel}
+      onClose={handleClose}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      className={`svci-dialog w-[calc(100vw-2rem)] ${SIZE_CLASS[size] || SIZE_CLASS.md} ${darkMode ? 'dark' : ''}`}
+    >
+      <div className="w-full max-h-[calc(100dvh-2rem)] overflow-y-auto bg-white dark:bg-slate-900 rounded-2xl shadow-modal border border-slate-200/80 dark:border-slate-700/80">
+        {children}
+      </div>
+    </dialog>
+  );
+};
+
 export const FormModal = ({
   isOpen,
   onClose,
@@ -125,7 +197,6 @@ export const FormModal = ({
   icon: Icon,
   variant = 'primary',
   size = 'md',
-  scrollable = true,
   children,
   footer,
   onCancel,
@@ -136,53 +207,49 @@ export const FormModal = ({
   loading,
   stopBackdropClose = false,
 }) => {
+  const titleId = useId();
   if (!isOpen) return null;
   const v = VARIANTS[variant] || VARIANTS.primary;
 
   return (
-    <ModalPortal>
-      <ModalBackdrop
-        onClose={stopBackdropClose ? undefined : onClose}
-      >
-        <div
-          className={`w-full ${SIZE_CLASS[size] || SIZE_CLASS.md} bg-white dark:bg-slate-900 rounded-2xl shadow-modal border border-slate-200/80 dark:border-slate-700/80 overflow-hidden my-auto`}
-          onClick={e => e.stopPropagation()}
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className={`${v.header} px-6 py-5`}>
-            <div className="flex items-center gap-3.5">
-              {Icon && (
-                <div className="w-11 h-11 rounded-xl bg-white/10 border border-svci-gold/40 flex items-center justify-center shrink-0">
-                  <Icon className="w-5 h-5 text-white" />
-                </div>
-              )}
-              <div className="min-w-0">
-                <h2 className="text-lg font-bold text-white tracking-tight">{title}</h2>
-                {subtitle && <p className={`${v.subtitle} text-xs font-medium mt-0.5`}>{subtitle}</p>}
-              </div>
+    <NativeDialog
+      isOpen={isOpen}
+      onClose={onClose || onCancel}
+      stopBackdropClose={stopBackdropClose}
+      size={size}
+      ariaLabelledBy={titleId}
+    >
+      <div className={`${v.header} px-6 py-5 rounded-t-2xl`}>
+        <div className="flex items-center gap-3.5">
+          {Icon && (
+            <div className="w-11 h-11 rounded-xl bg-white/10 border border-svci-gold/40 flex items-center justify-center shrink-0">
+              <Icon className="w-5 h-5 text-white" />
             </div>
-          </div>
-
-          <div className="p-6 space-y-5">
-            {children}
-            {footer ?? (
-              (onCancel || onConfirm) && (
-                <ModalFooter
-                  onCancel={onCancel || onClose}
-                  onConfirm={onConfirm}
-                  cancelText={cancelText}
-                  confirmText={confirmText}
-                  variant={variant}
-                  confirmDisabled={confirmDisabled}
-                  loading={loading}
-                />
-              )
-            )}
+          )}
+          <div className="min-w-0">
+            <h1 id={titleId} className="text-lg font-bold text-white tracking-tight">{title}</h1>
+            {subtitle && <p className={`${v.subtitle} text-xs font-medium mt-0.5`}>{subtitle}</p>}
           </div>
         </div>
-      </ModalBackdrop>
-    </ModalPortal>
+      </div>
+
+      <div className="p-6 space-y-5">
+        {children}
+        {footer ?? (
+          (onCancel || onConfirm) && (
+            <ModalFooter
+              onCancel={onCancel || onClose}
+              onConfirm={onConfirm}
+              cancelText={cancelText}
+              confirmText={confirmText}
+              variant={variant}
+              confirmDisabled={confirmDisabled}
+              loading={loading}
+            />
+          )
+        )}
+      </div>
+    </NativeDialog>
   );
 };
 
@@ -198,60 +265,57 @@ export const Modal = ({
   targetSubtitle,
   targetInitials,
 }) => {
+  const titleId = useId();
   if (!isOpen) return null;
   const variant = isDanger ? 'danger' : 'primary';
   const v = VARIANTS[variant];
   const DefaultIcon = isDanger ? AlertTriangleIcon : null;
 
   return (
-    <ModalPortal>
-      <ModalBackdrop onClose={onCancel}>
-        <div
-          className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-modal border border-slate-200/80 dark:border-slate-700/80 overflow-hidden my-auto"
-          onClick={e => e.stopPropagation()}
-          role="alertdialog"
-          aria-modal="true"
-        >
-          <div className={`${v.header} px-6 py-5`}>
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
-                {DefaultIcon ? (
-                  <DefaultIcon className="w-5 h-5 text-white" />
-                ) : (
-                  <svg aria-hidden="true" className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                )}
-              </div>
-              <div>
-                <h2 className="text-lg font-bold text-white tracking-tight">{title}</h2>
-                <p className={`${v.subtitle} text-xs font-medium mt-0.5`}>
-                  {isDanger ? 'This action may be permanent' : 'Please review before continuing'}
-                </p>
-              </div>
-            </div>
+    <NativeDialog
+      isOpen={isOpen}
+      onClose={onCancel}
+      size="md"
+      ariaLabelledBy={titleId}
+    >
+      <div className={`${v.header} px-6 py-5 rounded-t-2xl`}>
+        <div className="flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
+            {DefaultIcon ? (
+              <DefaultIcon className="w-5 h-5 text-white" />
+            ) : (
+              <svg aria-hidden="true" className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            )}
           </div>
-
-          <div className="p-6 space-y-5">
-            <ModalTarget
-              label={isDanger ? 'Confirm Action' : 'Action Details'}
-              title={targetTitle}
-              subtitle={targetSubtitle || text}
-              initials={targetInitials}
-              variant={variant}
-            />
-
-            <ModalFooter
-              onCancel={onCancel}
-              onConfirm={onConfirm}
-              cancelText="Cancel"
-              confirmText={confirmText}
-              variant={variant}
-            />
+          <div>
+            <h1 id={titleId} className="text-lg font-bold text-white tracking-tight">{title}</h1>
+            <p className={`${v.subtitle} text-xs font-medium mt-0.5`}>
+              {isDanger ? 'This action may be permanent' : 'Please review before continuing'}
+            </p>
           </div>
         </div>
-      </ModalBackdrop>
-    </ModalPortal>
+      </div>
+
+      <div className="p-6 space-y-5">
+        <ModalTarget
+          label={isDanger ? 'Confirm Action' : 'Action Details'}
+          title={targetTitle}
+          subtitle={targetSubtitle || text}
+          initials={targetInitials}
+          variant={variant}
+        />
+
+        <ModalFooter
+          onCancel={onCancel}
+          onConfirm={onConfirm}
+          cancelText="Cancel"
+          confirmText={confirmText}
+          variant={variant}
+        />
+      </div>
+    </NativeDialog>
   );
 };
 

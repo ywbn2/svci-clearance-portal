@@ -5,7 +5,7 @@ import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon, LockIcon, DownloadIcon
 import { AppContext } from '../../context/AppContext';
 import * as XLSX from 'xlsx';
 import { Card, SecretKeyModal } from '../../components/Navigation';
-import { TablePagination } from '../../components/TablePagination';
+import { TablePagination, SortableTh, tableTextCollator } from '../../components/TablePagination';
 import { resolveStudentDeptCode, getDeptFilterToggleNext, paginateList, isStudentInDepartmentScope, isFirstYearStudent, isOfficeClearedForStudent } from '../../utils/helpers';
 import { getDownstreamDependencies } from '../../utils/dependencyHelpers';
 
@@ -25,7 +25,16 @@ const SignatoryStudentsPage = () => {
   const [activeYearFilters, setActiveYearFilters] = useState([]);
   const [activeDeptFilters, setActiveDeptFilters] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
+  const [sortConfig, setSortConfig] = useState({ key: 'name', direction: 'ascending' });
   const itemsPerPage = 15;
+
+  const toggleSort = (key) => {
+    setSortConfig(prev =>
+      prev.key === key
+        ? { key, direction: prev.direction === 'ascending' ? 'descending' : 'ascending' }
+        : { key, direction: 'ascending' }
+    );
+  };
 
   const toggleFilter = (setFn, currentArr, val) => {
     if (currentArr.includes(val)) setFn(currentArr.filter(i => i !== val));
@@ -176,8 +185,14 @@ const SignatoryStudentsPage = () => {
         matchAcademic = activeDeptFilters.includes(resolvedDept);
       }
       return matchSearch && matchStatus && matchYear && matchAcademic;
-    }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || ''));
-  }, [visibleStudents, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, departments]);
+    }).toSorted((a, b) => {
+      const factor = sortConfig.direction === 'ascending' ? 1 : -1;
+      if (sortConfig.key === 'id') return factor * tableTextCollator.compare(a.id || '', b.id || '');
+      if (sortConfig.key === 'course') return factor * tableTextCollator.compare(a.course || '', b.course || '');
+      if (sortConfig.key === 'year') return factor * tableTextCollator.compare(a.yearLevel || '', b.yearLevel || '');
+      return factor * tableTextCollator.compare(a.lastname || a.name || '', b.lastname || b.name || '');
+    });
+  }, [visibleStudents, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, departments, sortConfig]);
 
   const validatorReadyCount = useMemo(
     () => filtered.filter(s => isValidatorApproved(s) && getCurrentClearanceStatus(s) !== 'Cleared' && !isStudentLockedForOffice(s)).length,
@@ -948,24 +963,24 @@ const SignatoryStudentsPage = () => {
        )}
 
        <Card>
-         <div className="overflow-x-auto border dark:border-slate-700 rounded-lg">
+         <div role="region" aria-label="Signatory Student List" tabIndex={0} className="overflow-x-auto border dark:border-slate-700 rounded-lg">
            <table className="w-full text-left text-sm whitespace-nowrap">
-               <thead className="bg-slate-100 dark:bg-slate-900/80 border-b dark:border-slate-700">
+               <thead className="bg-slate-100 dark:bg-slate-900 border-b dark:border-slate-700">
                  <tr>
-                   <th className="p-4 w-12">
-                     <input type="checkbox" className="w-4 h-4 rounded border-slate-300 text-svci-navy focus:ring-svci-navy cursor-pointer" 
+                   <th scope="col" className="p-4 w-12">
+                     <input type="checkbox" aria-label="Select all visible students" className="w-4 h-4 rounded border-slate-300 text-svci-navy focus:ring-svci-navy cursor-pointer" 
                        checked={selectedStudents.length > 0 && selectedStudents.length === Math.min(filtered.length, 20)} 
                        onChange={toggleSelectAll} 
                      />
                    </th>
-                   <th className="p-4 font-black text-slate-600 dark:text-slate-300">ID</th>
-                   <th className="p-4 font-black text-slate-600 dark:text-slate-300">Name</th>
-                   <th className="p-4 font-black text-slate-600 dark:text-slate-300">Course</th>
-                   <th className="p-4 font-black text-slate-600 dark:text-slate-300">Department</th>
-                   <th className="p-4 font-black text-slate-600 dark:text-slate-300">Year Level</th>
-                   {officeHasValidator && <th className="p-4 font-black text-slate-600 dark:text-slate-300">Validator</th>}
-                   <th className="p-4 font-black text-slate-600 dark:text-slate-300">Status</th>
-                   <th className="p-4 font-black text-slate-600 dark:text-slate-300 text-center">Action</th>
+                   <SortableTh label="ID" sortKey="id" sortConfig={sortConfig} onSort={toggleSort} className="text-slate-600 dark:text-slate-300" />
+                   <SortableTh label="Name" sortKey="name" sortConfig={sortConfig} onSort={toggleSort} className="sticky left-0 z-20 bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.12)]" />
+                   <SortableTh label="Course" sortKey="course" sortConfig={sortConfig} onSort={toggleSort} className="text-slate-600 dark:text-slate-300" />
+                   <th scope="col" className="p-4 font-black text-slate-600 dark:text-slate-300">Department</th>
+                   <SortableTh label="Year Level" sortKey="year" sortConfig={sortConfig} onSort={toggleSort} className="text-slate-600 dark:text-slate-300" />
+                   {officeHasValidator && <th scope="col" className="p-4 font-black text-slate-600 dark:text-slate-300">Validator</th>}
+                   <th scope="col" className="p-4 font-black text-slate-600 dark:text-slate-300">Status</th>
+                   <th scope="col" className="p-4 font-black text-slate-600 dark:text-slate-300 text-center">Action</th>
                  </tr>
                </thead>
               <tbody className="text-slate-700 dark:text-slate-300">
@@ -978,7 +993,7 @@ const SignatoryStudentsPage = () => {
                       />
                     </td>
                     <td className="p-4 font-bold text-slate-900 dark:text-white">{s.id}</td>
-                    <td className="p-4 font-bold">
+                    <td className="p-4 font-bold text-slate-900 dark:text-white sticky left-0 z-10 bg-white dark:bg-slate-900 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)]">
                       {s.name}
                     </td>
                     <td className="p-4">

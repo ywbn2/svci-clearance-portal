@@ -90,7 +90,7 @@ const StudentDashboardPage = () => {
     // This ensures cards NEVER jump around when they become unlocked or cleared.
     const fixedSort = (a, b) => a.localeCompare(b);
 
-    const sortedEffective = [...effective].sort(fixedSort);
+    const sortedEffective = effective.toSorted(fixedSort);
     const schoolOff = sortedEffective.filter(o => getCategory(o) !== 'SSG Clearance');
     const ssgOff = sortedEffective.filter(o => getCategory(o) === 'SSG Clearance');
     

@@ -236,11 +236,11 @@ const SignupPage = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-slate-200/80 dark:border-slate-800 pt-5">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Email <span className="text-slate-500 dark:text-slate-400 font-normal">(for password resets)</span> <span className="text-rose-500">*</span></label>
-              <input type="email" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} className="w-full px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 dark:text-white text-sm focus:border-svci-navy dark:focus:border-blue-400 focus:ring-2 focus:ring-svci-navy/15 outline-none transition-colors" placeholder="you@example.com" required />
+              <input type="email" name="email" autoComplete="email" spellCheck={false} value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} className="w-full px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 dark:text-white text-sm focus:border-svci-navy dark:focus:border-blue-400 focus:ring-2 focus:ring-svci-navy/15 outline-none transition-colors" placeholder="you@example.com" required />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Password <span className="text-rose-500">*</span></label>
-              <input type="password" value={formData.password} onChange={e => setFormData({ ...formData, password: e.target.value })} className="w-full px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 dark:text-white text-sm focus:border-svci-navy dark:focus:border-blue-400 focus:ring-2 focus:ring-svci-navy/15 outline-none transition-colors" placeholder="At least 8 characters" required />
+              <input type="password" name="new-password" autoComplete="new-password" value={formData.password} onChange={e => setFormData({ ...formData, password: e.target.value })} className="w-full px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 dark:text-white text-sm focus:border-svci-navy dark:focus:border-blue-400 focus:ring-2 focus:ring-svci-navy/15 outline-none transition-colors" placeholder="At least 8 characters" required />
             </div>
           </div>
 

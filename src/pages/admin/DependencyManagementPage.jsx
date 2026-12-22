@@ -344,8 +344,8 @@ const DependencyManagementPage = () => {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {[...offices]
-                .sort((a, b) => {
+              {offices
+                .toSorted((a, b) => {
                   const aC = (officeDependencies?.[a] || []).length;
                   const bC = (officeDependencies?.[b] || []).length;
                   if (bC !== aC) return bC - aC; // hardest first

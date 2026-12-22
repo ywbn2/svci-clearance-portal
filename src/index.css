@@ -34,12 +34,16 @@
 }
 
 :root {
+  color-scheme: light;
+  accent-color: var(--color-svci-navy);
   --svci-bg: var(--color-svci-canvas);
   --svci-fg: var(--color-svci-ink);
   --svci-focus: var(--color-svci-navy);
 }
 
 .dark {
+  color-scheme: dark;
+  accent-color: var(--color-svci-focus-dark);
   --svci-bg: var(--color-svci-canvas-dark);
   --svci-fg: var(--color-svci-ink-dark);
   --svci-focus: var(--color-svci-focus-dark);
@@ -82,6 +86,64 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Native <dialog> top-layer modal styling (inside @layer base so Tailwind max-w-* utilities win) */
+@layer base {
+  dialog.svci-dialog {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    width: calc(100vw - 2rem);
+    max-width: calc(100vw - 2rem);
+    max-height: calc(100dvh - 2rem);
+    margin: auto;
+    overflow: visible;
+    color: inherit;
+  }
+
+  dialog.svci-dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog.svci-dialog::backdrop {
+    background: rgba(2, 6, 23, 0.58);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  .dark dialog.svci-dialog::backdrop {
+    background: rgba(2, 6, 23, 0.78);
+  }
+}
+
+/* Viewport-aware popover row action menu (progressive enhancement) */
+[popover].svci-action-popover {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  color: inherit;
+}
+
+@supports (position-area: block-end) {
+  [popover].svci-action-popover {
+    inset: auto;
+    margin: 0.35rem 0 0 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+/* Sortable table header indicator driven by th[aria-sort] */
+th[aria-sort] .sort-indicator {
+  opacity: 1;
+}
+th:not([aria-sort]) .sort-indicator {
+  opacity: 0.35;
+}
+th[aria-sort="descending"] .sort-indicator {
+  transform: rotate(180deg);
 }
 
 @keyframes fadeIn {

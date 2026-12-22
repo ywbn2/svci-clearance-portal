@@ -4,7 +4,7 @@ import { supabase } from '../../supabaseClient';
 import { CheckCircleIcon, XCircleIcon, AlertTriangleIcon, LockIcon } from '../../icons';
 import { AppContext } from '../../context/AppContext';
 import { Card, SecretKeyModal } from '../../components/Navigation';
-import { TablePagination } from '../../components/TablePagination';
+import { TablePagination, SortableTh, tableTextCollator } from '../../components/TablePagination';
 import { resolveStudentDeptCode, getDeptFilterToggleNext, paginateList, isStudentInDepartmentScope, isFirstYearStudent, isOfficeClearedForStudent } from '../../utils/helpers';
 
 const ValidatorStudentsPage = () => {
@@ -17,7 +17,16 @@ const ValidatorStudentsPage = () => {
   const [activeYearFilters, setActiveYearFilters] = useState([]);
   const [activeDeptFilters, setActiveDeptFilters] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
+  const [sortConfig, setSortConfig] = useState({ key: 'name', direction: 'ascending' });
   const itemsPerPage = 15;
+
+  const toggleSort = (key) => {
+    setSortConfig(prev =>
+      prev.key === key
+        ? { key, direction: prev.direction === 'ascending' ? 'descending' : 'ascending' }
+        : { key, direction: 'ascending' }
+    );
+  };
 
 
 
@@ -144,8 +153,14 @@ const ValidatorStudentsPage = () => {
         matchAcademic = activeDeptFilters.includes(resolvedDept);
       }
       return matchSearch && matchStatus && matchYear && matchAcademic;
-    }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || ''));
-  }, [visibleStudents, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, office, departments]);
+    }).toSorted((a, b) => {
+      const factor = sortConfig.direction === 'ascending' ? 1 : -1;
+      if (sortConfig.key === 'id') return factor * tableTextCollator.compare(a.id || '', b.id || '');
+      if (sortConfig.key === 'course') return factor * tableTextCollator.compare(a.course || '', b.course || '');
+      if (sortConfig.key === 'year') return factor * tableTextCollator.compare(a.yearLevel || '', b.yearLevel || '');
+      return factor * tableTextCollator.compare(a.lastname || a.name || '', b.lastname || b.name || '');
+    });
+  }, [visibleStudents, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, office, departments, sortConfig]);
 
   const pagination = useMemo(
     () => paginateList(filtered, currentPage, itemsPerPage),
@@ -506,20 +521,20 @@ const ValidatorStudentsPage = () => {
       )}
 
       <Card>
-        <div className="overflow-x-auto border dark:border-slate-700 rounded-lg">
+        <div role="region" aria-label="Validator Student List" tabIndex={0} className="overflow-x-auto border dark:border-slate-700 rounded-lg">
           <table className="w-full text-left text-sm whitespace-nowrap">
-            <thead className="bg-slate-100 dark:bg-slate-900/80 border-b dark:border-slate-700">
+            <thead className="bg-slate-100 dark:bg-slate-900 border-b dark:border-slate-700">
               <tr>
-                <th className="p-4 w-12">
-                  <input type="checkbox" checked={filtered.length > 0 && selectedStudents.length === Math.min(filtered.length, 20)} onChange={toggleSelectAll} className="w-5 h-5 rounded-lg border-slate-300 text-svci-navy focus:ring-svci-navy bg-slate-50 dark:bg-slate-700 cursor-pointer" />
+                <th scope="col" className="p-4 w-12">
+                  <input type="checkbox" aria-label="Select all visible students" checked={filtered.length > 0 && selectedStudents.length === Math.min(filtered.length, 20)} onChange={toggleSelectAll} className="w-5 h-5 rounded-lg border-slate-300 text-svci-navy focus:ring-svci-navy bg-slate-50 dark:bg-slate-700 cursor-pointer" />
                 </th>
-                <th className="p-4 font-black text-slate-600 dark:text-slate-300">Student ID</th>
-                <th className="p-4 font-black text-slate-600 dark:text-slate-300">Full Name</th>
-                <th className="p-4 font-black text-slate-600 dark:text-slate-300">Course</th>
-                <th className="p-4 font-black text-slate-600 dark:text-slate-300">Department</th>
-                <th className="p-4 font-black text-slate-600 dark:text-slate-300">Year</th>
-                <th className="p-4 font-black text-slate-600 dark:text-slate-300">Requirement Status</th>
-                <th className="p-4 font-black text-slate-600 dark:text-slate-300 text-center">Actions</th>
+                <SortableTh label="Student ID" sortKey="id" sortConfig={sortConfig} onSort={toggleSort} className="text-slate-600 dark:text-slate-300" />
+                <SortableTh label="Full Name" sortKey="name" sortConfig={sortConfig} onSort={toggleSort} className="sticky left-0 z-20 bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.12)]" />
+                <SortableTh label="Course" sortKey="course" sortConfig={sortConfig} onSort={toggleSort} className="text-slate-600 dark:text-slate-300" />
+                <th scope="col" className="p-4 font-black text-slate-600 dark:text-slate-300">Department</th>
+                <SortableTh label="Year" sortKey="year" sortConfig={sortConfig} onSort={toggleSort} className="text-slate-600 dark:text-slate-300" />
+                <th scope="col" className="p-4 font-black text-slate-600 dark:text-slate-300">Requirement Status</th>
+                <th scope="col" className="p-4 font-black text-slate-600 dark:text-slate-300 text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
@@ -532,7 +547,7 @@ const ValidatorStudentsPage = () => {
                       <input type="checkbox" checked={isSelected} onChange={() => toggleSelection(s.id)} className="w-5 h-5 rounded-lg border-slate-300 text-svci-navy focus:ring-svci-navy bg-slate-50 dark:bg-slate-700 cursor-pointer" />
                     </td>
                     <td className="p-4 font-bold text-slate-700 dark:text-slate-200">{s.id}</td>
-                    <td className="p-4 font-bold text-slate-800 dark:text-white">{s.name || `${s.firstname || ''} ${s.lastname || ''}`.trim() || '—'}</td>
+                    <td className="p-4 font-bold text-slate-800 dark:text-white sticky left-0 z-10 bg-white dark:bg-slate-900 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)]">{s.name || `${s.firstname || ''} ${s.lastname || ''}`.trim() || '—'}</td>
                     <td className="p-4 text-slate-600 dark:text-slate-400">{s.course || '—'}</td>
                     <td className="p-4 text-slate-600 dark:text-slate-400">{resolveStudentDeptCode(s, departments) || '—'}</td>
                     <td className="p-4 text-slate-600 dark:text-slate-400">{s.yearLevel || '—'}</td>

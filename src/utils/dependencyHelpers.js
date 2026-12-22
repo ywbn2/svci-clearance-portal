@@ -227,7 +227,7 @@ export const suggestSigningOrder = (offices, dependencies) => {
   };
 
   // Pre-sort offices for a highly logical sequence
-  const sortedOffices = [...offices].sort((a, b) => {
+  const sortedOffices = offices.toSorted((a, b) => {
     const depsA = (dependencies?.[a] || []).length;
     const depsB = (dependencies?.[b] || []).length;
     

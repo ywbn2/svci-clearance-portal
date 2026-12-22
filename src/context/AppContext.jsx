@@ -45,11 +45,40 @@ export const AppContext = createContext();
 const TOAST_Z_INDEX = 100000;
 
 const ToastPortal = ({ children, isDark = false }) => {
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof el.showPopover !== 'function') return;
+    try {
+      if (!el.matches(':popover-open')) el.showPopover();
+    } catch { /* ignore if already open or unsupported */ }
+    return () => {
+      try {
+        if (el.matches(':popover-open')) el.hidePopover();
+      } catch { /* ignore */ }
+    };
+  }, [children]);
+
   if (typeof document === 'undefined') return null;
   return ReactDOM.createPortal(
     <div
+      ref={ref}
+      popover="manual"
       className={isDark ? 'dark' : ''}
-      style={{ position: 'fixed', inset: 0, zIndex: TOAST_Z_INDEX, pointerEvents: 'none' }}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: TOAST_Z_INDEX,
+        pointerEvents: 'none',
+        margin: 0,
+        padding: 0,
+        border: 0,
+        width: '100vw',
+        height: '100vh',
+        background: 'transparent',
+        overflow: 'visible',
+      }}
     >
       {children}
     </div>,
@@ -380,16 +409,10 @@ export const AppProvider = ({ children }) => {
     // IP
     let ip_address = 'Unavailable';
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-      try {
-        const res = await fetch('https://api.ipify.org?format=json', { signal: controller.signal });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.ip) ip_address = data.ip;
-        }
-      } finally {
-        clearTimeout(timeoutId);
+      const res = await fetch('https://api.ipify.org?format=json', { signal: AbortSignal.timeout(5000) });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.ip) ip_address = data.ip;
       }
     } catch {
       // Ignore error and leave ip_address as 'Unavailable'

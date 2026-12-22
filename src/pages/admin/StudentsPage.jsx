@@ -6,7 +6,7 @@ import * as XLSX from 'xlsx';
 import { Card } from '../../components/Navigation';
 import { FormModal, ModalFooter } from '../../components/Navigation';
 import { CalendarIcon, FileCheckIcon, UserIcon, AlertTriangleIcon } from '../../icons';
-import { TablePagination } from '../../components/TablePagination';
+import { TablePagination, SortableTh, tableTextCollator } from '../../components/TablePagination';
 import { YEAR_DAYS, computeExpirationDate, getAccountStatus, getRemainingDays, resolveStudentDeptCode, getDeptFilterToggleNext, isOfficeClearedForStudent, getEffectiveOfficesForStudent, paginateList } from '../../utils/helpers';
 import bcrypt from 'bcryptjs';
 
@@ -237,7 +237,24 @@ const StudentsPage = () => {
   const [activeYearFilters, setActiveYearFilters] = useState([]);
   const [activeDeptFilters, setActiveDeptFilters] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
+  const [sortConfig, setSortConfig] = useState({ key: 'name', direction: 'ascending' });
   const itemsPerPage = 15;
+
+  const toggleSort = (key) => {
+    setSortConfig(prev =>
+      prev.key === key
+        ? { key, direction: prev.direction === 'ascending' ? 'descending' : 'ascending' }
+        : { key, direction: 'ascending' }
+    );
+  };
+
+  const getClearancePct = (student) => {
+    const resolvedDept = resolveStudentDeptCode(student, departments);
+    const allOff = getEffectiveOfficesForStudent(student, offices, departments, signatories);
+    if (allOff.length === 0) return 0;
+    const signedCount = allOff.filter(o => isOfficeClearedForStudent(student.office_clearances, o, resolvedDept)).length;
+    return Math.round((signedCount / allOff.length) * 100);
+  };
 
   const getDerivedClearanceStatus = (student) => {
     const resolvedDept = resolveStudentDeptCode(student, departments);
@@ -268,8 +285,19 @@ const StudentsPage = () => {
         matchAcademic = activeDeptFilters.includes(resolvedDept);
       }
       return matchSearch && matchStatus && matchYear && matchAcademic;
-    }).sort((a, b) => (a.lastname || '').localeCompare(b.lastname || ''));
-  }, [students, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, departments, offices, signatories]);
+    }).toSorted((a, b) => {
+      const factor = sortConfig.direction === 'ascending' ? 1 : -1;
+      if (sortConfig.key === 'id') return factor * tableTextCollator.compare(a.id || '', b.id || '');
+      if (sortConfig.key === 'course') return factor * tableTextCollator.compare(a.course || '', b.course || '');
+      if (sortConfig.key === 'clearance') return factor * (getClearancePct(a) - getClearancePct(b));
+      if (sortConfig.key === 'expiration') {
+        const ta = a.expiration_date ? Date.parse(a.expiration_date) : Number.MAX_SAFE_INTEGER;
+        const tb = b.expiration_date ? Date.parse(b.expiration_date) : Number.MAX_SAFE_INTEGER;
+        return factor * (ta - tb);
+      }
+      return factor * tableTextCollator.compare(a.lastname || a.name || '', b.lastname || b.name || '');
+    });
+  }, [students, search, activeStatusFilters, activeCourseFilters, activeYearFilters, activeDeptFilters, departments, offices, signatories, sortConfig]);
 
   const pagination = useMemo(
     () => paginateList(filteredStudents, currentPage, itemsPerPage),
@@ -643,16 +671,27 @@ const StudentsPage = () => {
         </div>
       </div>
 
-      <div className={`w-full border dark:border-slate-700 rounded-lg shadow-sm overflow-x-auto overflow-y-visible custom-scrollbar transition-colors duration-300 ${activeDropdown ? 'pb-[260px]' : ''}`}>
+      <div role="region" aria-label="Student Masterlist" tabIndex={0} className="w-full border dark:border-slate-700 rounded-lg shadow-sm overflow-x-auto custom-scrollbar">
         <table className="w-full text-left text-base min-w-[1200px]">
-          <thead className="bg-slate-100 dark:bg-slate-900/80 border-b dark:border-slate-700 text-slate-800 dark:text-slate-200">
-            <tr><th className="p-4">ID</th><th className="p-4 " style={{ minWidth: '200px' }}>Name</th><th className="p-4">Course</th><th className="p-4">Year Level</th><th className="p-4">Department</th><th className="p-4">Clearance</th><th className="p-4">Account</th><th className="p-4">Expiration</th><th className="p-4">Remaining</th><th className="p-4 text-center">Actions</th></tr>
+          <thead className="bg-slate-100 dark:bg-slate-900 border-b dark:border-slate-700 text-slate-800 dark:text-slate-200">
+            <tr>
+              <SortableTh label="ID" sortKey="id" sortConfig={sortConfig} onSort={toggleSort} />
+              <SortableTh label="Name" sortKey="name" sortConfig={sortConfig} onSort={toggleSort} className="sticky left-0 z-20 bg-slate-100 dark:bg-slate-900 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.12)]" style={{ minWidth: '210px' }} />
+              <SortableTh label="Course" sortKey="course" sortConfig={sortConfig} onSort={toggleSort} />
+              <th scope="col" className="p-4">Year Level</th>
+              <th scope="col" className="p-4">Department</th>
+              <SortableTh label="Clearance" sortKey="clearance" sortConfig={sortConfig} onSort={toggleSort} />
+              <th scope="col" className="p-4">Account</th>
+              <SortableTh label="Expiration" sortKey="expiration" sortConfig={sortConfig} onSort={toggleSort} />
+              <th scope="col" className="p-4">Remaining</th>
+              <th scope="col" className="p-4 text-center">Actions</th>
+            </tr>
           </thead>
           <tbody className="text-slate-700 dark:text-slate-300">
             {paginatedStudents.map((student, idx) => (
               <tr key={student.id} className={`border-b last:border-0 dark:border-slate-700 transition ${idx % 2 === 0 ? 'bg-white dark:bg-slate-900/30' : 'bg-slate-50/50 dark:bg-slate-800/20'} hover:bg-blue-50/50 dark:hover:bg-slate-700/40`}>
                  <td className="p-4">{student.id}</td>
-                 <td className="p-4 font-bold text-slate-900 dark:text-white">{student.name}</td>
+                 <td className={`p-4 font-bold text-slate-900 dark:text-white sticky left-0 z-10 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] ${idx % 2 === 0 ? 'bg-white dark:bg-slate-900' : 'bg-slate-50 dark:bg-slate-800'}`}>{student.name}</td>
                  <td className="p-4">
                    <span className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2 py-1 rounded text-sm font-black">{student.course}</span>
                  </td>
@@ -699,32 +738,44 @@ const StudentsPage = () => {
                    return <span className="text-sm font-bold text-slate-600 dark:text-slate-400">{rem} days</span>;
                  })()}</td>
                  <td className="p-4">
-                   <div className="relative flex justify-center">
-                     <button 
-                       className="action-menu-btn text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800"
-                       onClick={(e) => {
-                         e.stopPropagation();
-                         setActiveDropdown(activeDropdown === student.id ? null : student.id);
-                       }}
-                       title="Actions"
-                     >
-                       <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
-                       </svg>
-                     </button>
-                     
-                     {activeDropdown === student.id && (
-                       <div className="dropdown-menu-content absolute right-8 top-0 mt-2 w-52 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/50 rounded-xl shadow-[0_10px_40px_rgba(0,0,0,0.15)] z-[100] flex flex-col p-1 animate-fade-in font-medium">
-                         <button onClick={() => { setActiveDropdown(null); handleOpenModal(student); }} className="text-left w-full px-4 py-2.5 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition">Edit Info</button>
-                         <button onClick={() => { setActiveDropdown(null); handleExtendExpiration(student); }} className="text-left w-full px-4 py-2.5 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition">Edit Days Active</button>
-                         <button onClick={() => { setActiveDropdown(null); setClearanceModal(student); }} className="text-left w-full px-4 py-2.5 text-sm font-bold text-purple-700 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-900/20 rounded-lg transition">Edit Clearance Status</button>
-                         <button onClick={() => { setActiveDropdown(null); handleSetAccountStatus(student, getAccountStatus(student) !== 'Active' ? 'Active' : 'Deactivated'); }} className={`text-left w-full px-4 py-2.5 text-sm rounded-lg transition ${getAccountStatus(student) !== 'Active' ? 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/20' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'}`}>
-                           {getAccountStatus(student) !== 'Active' ? 'Activate Account' : 'Deactivate Account'}
-                         </button>
-                         <div className="h-px bg-slate-200 dark:bg-slate-800 my-1 mx-2"></div>
-                         <button onClick={() => { setActiveDropdown(null); handleDelete(student.id); }} className="text-left w-full px-4 py-2.5 text-sm text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-lg transition">Delete Permanently</button>
-                       </div>
-                     )}
+                   <div className="flex justify-center">
+                     {(() => {
+                       const popoverId = `student-actions-${String(student.id).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+                       const closePopover = () => {
+                         const el = document.getElementById(popoverId);
+                         if (el && typeof el.hidePopover === 'function') {
+                           try { el.hidePopover(); } catch { /* already hidden */ }
+                         }
+                       };
+                       return (
+                         <>
+                           <button
+                             type="button"
+                             popoverTarget={popoverId}
+                             className="action-menu-btn text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                             aria-label={`Actions for ${student.name || student.id}`}
+                             title="Actions"
+                           >
+                             <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
+                             </svg>
+                           </button>
+
+                           <div id={popoverId} popover="auto" className="svci-action-popover">
+                             <div className="w-52 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-modal flex flex-col p-1 font-medium">
+                               <button type="button" onClick={() => { closePopover(); handleOpenModal(student); }} className="text-left w-full px-4 py-2.5 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition cursor-pointer">Edit Info</button>
+                               <button type="button" onClick={() => { closePopover(); handleExtendExpiration(student); }} className="text-left w-full px-4 py-2.5 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition cursor-pointer">Edit Days Active</button>
+                               <button type="button" onClick={() => { closePopover(); setClearanceModal(student); }} className="text-left w-full px-4 py-2.5 text-sm font-bold text-purple-700 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-900/20 rounded-lg transition cursor-pointer">Edit Clearance Status</button>
+                               <button type="button" onClick={() => { closePopover(); handleSetAccountStatus(student, getAccountStatus(student) !== 'Active' ? 'Active' : 'Deactivated'); }} className={`text-left w-full px-4 py-2.5 text-sm rounded-lg transition cursor-pointer ${getAccountStatus(student) !== 'Active' ? 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/20' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'}`}>
+                                 {getAccountStatus(student) !== 'Active' ? 'Activate Account' : 'Deactivate Account'}
+                               </button>
+                               <div className="h-px bg-slate-200 dark:bg-slate-800 my-1 mx-2"></div>
+                               <button type="button" onClick={() => { closePopover(); handleDelete(student.id); }} className="text-left w-full px-4 py-2.5 text-sm text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-lg transition cursor-pointer">Delete Permanently</button>
+                             </div>
+                           </div>
+                         </>
+                       );
+                     })()}
                    </div>
                  </td>
                </tr>

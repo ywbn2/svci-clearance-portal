@@ -167,7 +167,7 @@ const ForgotPasswordPage = () => {
           <form onSubmit={handleResetPassword} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">New Password</label>
-              <input type="password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} className="w-full px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 dark:text-white text-sm focus:border-svci-navy dark:focus:border-blue-400 focus:ring-2 focus:ring-svci-navy/15 outline-none transition-colors" placeholder="At least 8 characters" required />
+              <input type="password" name="new-password" autoComplete="new-password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} className="w-full px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 dark:text-white text-sm focus:border-svci-navy dark:focus:border-blue-400 focus:ring-2 focus:ring-svci-navy/15 outline-none transition-colors" placeholder="At least 8 characters" required />
             </div>
             <button type="submit" disabled={isLoading} className="w-full py-3 bg-svci-navy hover:bg-svci-navy-hover text-white text-sm font-semibold rounded-xl shadow-sm transition-colors disabled:opacity-50 cursor-pointer">
               {isLoading ? 'Saving…' : 'Update Password'}

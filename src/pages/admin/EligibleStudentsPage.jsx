@@ -85,7 +85,7 @@ const EligibleStudentsPage = () => {
 
   const filtered = useMemo(() => {
     const list = Array.isArray(eligibleStudents) ? eligibleStudents : [];
-    const sorted = [...list].sort((a, b) => (a.lastname || '').localeCompare(b.lastname || ''));
+    const sorted = list.toSorted((a, b) => (a.lastname || '').localeCompare(b.lastname || ''));
     const search = searchTerm.toLowerCase().trim();
 
     return sorted.filter(s => {
